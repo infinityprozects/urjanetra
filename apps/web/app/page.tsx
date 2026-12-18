@@ -9,7 +9,7 @@ export default function Landing() {
           <p>Track electricity room by room, investigate unexpected demand, and preview a correction in a simulated building.</p>
           <div className="twin-orbit">
             <Link className="button button-primary" href="/setup">Get Started</Link>
-            <Link className="button" href="/workspace/lab">Try Demo</Link>
+            <Link className="button" href="/workspace/lab?scope=demo">Try Demo</Link>
           </div>
         </div>
       </section>
@@ -18,7 +18,7 @@ export default function Landing() {
           <h2>Energy Overview</h2>
           <p>Check live load, hourly demand, and estimated costs across four sector presets.</p>
         </Link>
-        <Link href="/workspace/lab" className="entry-panel">
+        <Link href="/workspace/lab?scope=demo" className="entry-panel">
           <h2>Simulation Lab</h2>
           <p>Start a campus run, speed up the clock, and schedule an after-hours load.</p>
         </Link>

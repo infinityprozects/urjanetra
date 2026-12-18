@@ -134,7 +134,7 @@ export default function BillReview() {
         }}>Enter fields manually</button></>}
       </p>
       {busy && <p role="status">{busy === "extract" ? "Reading the document…" : "Checking the reviewed fields…"}</p>}
-      {error && <p role="alert">{error}{noRun && <> <Link href="/workspace/lab">Start a demo run</Link> and return to Billing.</>}</p>}
+      {error && <p role="alert">{error}{noRun && <> <Link href="/workspace/lab?scope=demo">Start a demo run</Link> and return to Billing.</>}</p>}
       {draft && (
         <form onSubmit={(event) => { event.preventDefault(); void reconcile(); }}>
           <h3>Review extracted fields</h3>

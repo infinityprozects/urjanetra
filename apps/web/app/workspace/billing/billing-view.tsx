@@ -169,7 +169,7 @@ function BillEstimate({ asOf, savedSite, onSaveSite }: {
         <h2 id="monthly-bill">{bill ? monthName.format(new Date(bill.month)) : "Monthly bill"}</h2>
         {bill === undefined && <p role="status">Calculating the simulated bill…</p>}
         {error && <p role="alert">{error}</p>}
-        {bill === null && !error && <p><Link href="/workspace/lab">Start a campus demo run</Link> to see the bill estimate.</p>}
+        {bill === null && !error && <p><Link href="/workspace/lab?scope=demo">Start a campus demo run</Link> to see the bill estimate.</p>}
         {(bill || error) && <button type="button" onClick={() => { setSnapshot(undefined); setAttempt((value) => value + 1); }}>Use latest readings</button>}
         {bill && (
           <>

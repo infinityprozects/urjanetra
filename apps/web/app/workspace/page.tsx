@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { siteSnapshot, type Site } from "../setup/site-config";
+import type { Site } from "../setup/site-config";
 import { readAccountSite, useAccount } from "../auth/account";
 
 type Snapshot = {
@@ -25,14 +25,14 @@ const number = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
 
 export default function Workspace() {
   const { client, session, error } = useAccount();
-  return <Dashboard key={session?.user.id ?? (session === undefined && !error ? "loading" : "guest")} client={client} userId={session?.user.id} checking={session === undefined && !error} />;
+  return <Dashboard key={session?.user.id ?? (session === undefined && !error ? "loading" : "guest")} client={client} userId={session?.user.id} accessToken={session?.access_token} checking={session === undefined && !error} />;
 }
 
-function Dashboard({ client, userId, checking }: { client: ReturnType<typeof useAccount>["client"]; userId?: string; checking: boolean }) {
+function Dashboard({ client, userId, accessToken, checking }: { client: ReturnType<typeof useAccount>["client"]; userId?: string; accessToken?: string; checking: boolean }) {
   const [sector, setSector] = useState("session");
   const [reading, setReading] = useState<Snapshot>();
   const [error, setError] = useState("");
-  const [run, setRun] = useState<{ running: boolean; speed: number }>();
+  const [run, setRun] = useState<{ id: string; running: boolean; speed: number }>();
   const [site, setSite] = useState<Site | null>();
   const [siteError, setSiteError] = useState("");
 
@@ -59,10 +59,15 @@ function Dashboard({ client, userId, checking }: { client: ReturnType<typeof use
 
     async function refresh() {
       try {
-        if (sector === "site" && site) {
-          const snapshot = await siteSnapshot(site, controller.signal);
+        if (sector === "site" && site && accessToken) {
+          const response = await fetch("/api/site/run", {
+            headers: { Authorization: `Bearer ${accessToken}` }, signal: controller.signal, cache: "no-store",
+          });
+          const result = await response.json();
           if (controller.signal.aborted) return;
-          setRun(undefined);
+          if (!response.ok) throw new Error(result.message);
+          const { id, running, speed, snapshot } = result;
+          setRun({ id, running, speed });
           setReading(snapshot);
           setError("");
           return;
@@ -70,9 +75,9 @@ function Dashboard({ client, userId, checking }: { client: ReturnType<typeof use
         if (sector === "session") {
           const session = await fetch("/api/demo/run", { signal: controller.signal });
           if (session.ok) {
-            const { running, speed, snapshot } = await session.json();
+            const { id, running, speed, snapshot } = await session.json();
             if (controller.signal.aborted) return;
-            setRun({ running, speed });
+            setRun({ id, running, speed });
             setReading(snapshot);
             setError("");
             return;
@@ -103,7 +108,7 @@ function Dashboard({ client, userId, checking }: { client: ReturnType<typeof use
       controller.abort();
       clearTimeout(timer);
     };
-  }, [sector, site]);
+  }, [accessToken, sector, site]);
 
   return (
     <main id="main-content">
@@ -122,7 +127,7 @@ function Dashboard({ client, userId, checking }: { client: ReturnType<typeof use
             setSector(event.target.value);
           }}>
             {site && <option value="site">My configured site</option>}
-            <option value="session">Current Lab run</option>
+            <option value="session">Campus demo run</option>
             <option value="education">Education preset</option>
             <option value="residential">Residential preset</option>
             <option value="industrial">Industrial preset</option>
@@ -139,9 +144,10 @@ function Dashboard({ client, userId, checking }: { client: ReturnType<typeof use
           {reading.location && <p>{reading.location} · Configured site</p>}
           <p>
             Simulated readings · {new Date(reading.virtual_ts).toLocaleTimeString("en-IN", { timeZone: reading.timezone })} IST
-            {run && <> · <Link href="/workspace/lab">{run.running ? "Lab running" : "Lab paused"} at {run.speed}×</Link></>}
+            {run && <> · <Link href={sector === "site" ? "/workspace/lab" : "/workspace/lab?scope=demo"}>{run.running ? "Lab running" : "Lab paused"} at {run.speed}×</Link></>}
           </p>
-          {sector === "session" && !run && <p>Showing the campus preset. <Link href="/workspace/lab">Start your own run in the Lab.</Link></p>}
+          {sector === "site" && run && <p>Run <code>{run.id}</code></p>}
+          {sector === "session" && !run && <p>Showing the campus preset. <Link href="/workspace/lab?scope=demo">Start your own run in the Lab.</Link></p>}
           <dl className="metrics">
             <div><dt>Current load</dt><dd>{number.format(reading.totals.power_kw)} kW</dd></div>
             <div><dt>Energy today</dt><dd>{number.format(reading.totals.energy_today_kwh)} kWh</dd></div>

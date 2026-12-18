@@ -103,7 +103,7 @@ export default function BudgetView({ asOf }: { asOf?: string }) {
         <p>Starts from the same monthly projection as Billing. Changes affect only the remaining planned weekday activities.</p>
         {snapshot && <button type="button" onClick={() => { setSnapshot(undefined); setError(""); setCompleted(undefined); }}>Use latest readings</button>}
         {pending && <p role="status">Checking compatible rooms and time slots…</p>}
-        {noRun && <p><Link href="/workspace/lab">Start a campus demo run</Link> to plan its budget.</p>}
+        {noRun && <p><Link href="/workspace/lab?scope=demo">Start a campus demo run</Link> to plan its budget.</p>}
         {error && <p role="alert">{error}</p>}
       </section>
       {result && (

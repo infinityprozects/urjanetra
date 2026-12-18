@@ -19,7 +19,7 @@ export default function Setup() {
         <>
           {error && <p role="alert">{error}</p>}
           <p>Sign in to save your site and reopen it on another device.</p>
-          <div className="twin-orbit"><Link className="button button-primary" href="/auth">Sign in or create an account</Link><Link className="button" href="/workspace/lab">Try Demo</Link></div>
+          <div className="twin-orbit"><Link className="button button-primary" href="/auth">Sign in or create an account</Link><Link className="button" href="/workspace/lab?scope=demo">Try Demo</Link></div>
         </>
       )}
     </main>
@@ -144,7 +144,7 @@ function SiteEditor({ client, userId }: { client: SupabaseClient; userId: string
         <div className="twin-orbit setup-actions">
           {step > 0 && <button type="button" disabled={busy} onClick={() => { setError(""); setStep(step - 1); }}>Back</button>}
           <button className="button-primary" disabled={busy || (step === 1 && !presets)} type="submit">{busy ? "Launching…" : step === 2 ? "Launch dashboard" : "Continue"}</button>
-          <Link className="button" href="/workspace/lab">Try Demo</Link>
+          <Link className="button" href="/workspace/lab?scope=demo">Try Demo</Link>
         </div>
       </form>
       </>}

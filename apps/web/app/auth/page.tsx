@@ -85,7 +85,7 @@ export default function AuthPage() {
           </div>
         </form>
       )}
-      <p className="setup-actions"><Link href="/workspace/lab">Try Demo without an account</Link></p>
+      <p className="setup-actions"><Link href="/workspace/lab?scope=demo">Try Demo without an account</Link></p>
     </main>
   );
 }

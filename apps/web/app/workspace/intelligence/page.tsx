@@ -22,7 +22,7 @@ export default function Intelligence() {
           <h1>Energy Intelligence</h1>
           <p>24-hour demand forecast and accuracy on simulated meter history.</p>
         </div>
-        <Link className="button" href="/workspace/lab">Open Simulation Lab</Link>
+        <Link className="button" href="/workspace/lab?scope=demo">Open Simulation Lab</Link>
       </div>
       <nav className="intelligence-sections" aria-label="Energy Intelligence sections">
         <a href="#forecast">Demand forecast</a>
@@ -30,7 +30,7 @@ export default function Intelligence() {
         <a href="#fingerprints">Energy fingerprints</a>
       </nav>
       {error && <p role="alert">{error} <button onClick={retry}>Retry</button></p>}
-      {noRun && <p><Link href="/workspace/lab">Start a demo run</Link> to forecast site demand.</p>}
+      {noRun && <p><Link href="/workspace/lab?scope=demo">Start a demo run</Link> to forecast site demand.</p>}
       {!forecast && !noRun && !error && <p role="status">Loading demand forecast…</p>}
       {forecast && (
         <>

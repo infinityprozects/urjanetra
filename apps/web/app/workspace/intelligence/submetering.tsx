@@ -59,7 +59,7 @@ export default function SubmeteringView() {
         <h2 id="submetering-title">Virtual submetering</h2>
         {error && <p role="alert">{error} <button onClick={() => { setError(""); setRetry((value) => value + 1); }}>Retry</button>{data && " Showing the last estimates."}</p>}
         {data === undefined && !error && <p role="status">Estimating appliance groups…</p>}
-        {data === null && <p><Link href="/workspace/lab">Start a campus demo run</Link> to estimate appliance-group demand.</p>}
+        {data === null && <p><Link href="/workspace/lab?scope=demo">Start a campus demo run</Link> to estimate appliance-group demand.</p>}
         {data && (
           <>
             <p>Latest completed interval · {time.format(new Date(data.starts_at))}–{time.format(new Date(data.ends_at))} IST. Estimates use the aggregate campus meter and time context.</p>

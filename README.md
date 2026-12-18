@@ -1,10 +1,10 @@
 # Urja Netra
 
-Urja Netra serves calculated synthetic readings for four sectors from FastAPI to a Next.js dashboard. Simulation Lab runs a campus scenario with clock controls and Supabase persistence. See [implementation progress](IMPLEMENTATION_PROGRESS.md) for the current scope and handoff.
+Urja Netra serves calculated synthetic readings for four sectors from FastAPI to a Next.js dashboard. Simulation Lab includes an isolated campus demo and a persistent clock for each signed-in site. See [implementation progress](IMPLEMENTATION_PROGRESS.md) for the current scope and handoff.
 
 ## Production deployment
 
-- **FastAPI on Render.** Use the repository's `render.yaml` Blueprint with the existing Supabase project. Supply `SUPABASE_URL` and `SUPABASE_SECRET_KEY` to Render. Confirm the deployed `/health` endpoint responds and keep server credentials out of Vercel. Scanned bill OCR requires an OCR runtime on the API host. Text PDFs remain supported without it.
+- **FastAPI on Render.** Use the repository's `render.yaml` Blueprint with the existing Supabase project. Supply `SUPABASE_URL`, `SUPABASE_SECRET_KEY` for the campus demo, and `SUPABASE_PUBLISHABLE_KEY` for signed-in site runs. Confirm the deployed `/health` endpoint responds and keep server credentials out of Vercel. Scanned bill OCR requires an OCR runtime on the API host. Text PDFs remain supported without it.
 - **Next.js on Vercel.** Set the Vercel **Root Directory** to `apps/web` and use the default Next.js build and output settings there. Set the Vercel production branch to `main`. Add `API_URL` with the HTTPS Render service origin, plus `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. Use Node.js 22 or later.
 - **Supabase.** Apply the SQL migrations in order. Set the Auth site URL to the production Vercel origin and allow that origin's `/auth` URL for email confirmation and password reset. Leave the local redirect in the allowlist if you still use local sign-in.
 - **Smoke check.** Open the deployed landing page, start Try Demo, load the campus meter, sign into a test account, and confirm its saved site and Billing load. A successful frontend build alone does not verify that the hosted API and Supabase are connected.
@@ -29,6 +29,10 @@ npm run dev
 ```
 
 The server-side web proxy defaults to `http://127.0.0.1:8000`. Set `API_URL` in `apps/web/.env.local` if the API is elsewhere. [Energy overview](http://localhost:3000/workspace) provides read-only sector presets without a database.
+
+### Use a signed-in site run
+
+Apply the [account sites](supabase/migrations/20261218000600_account_sites.sql) and [account site runs](supabase/migrations/20261218000700_account_site_runs.sql) migrations in order. Set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` in both the web and FastAPI environments. Sign in, save a site in Setup, and open Overview or Simulation Lab. The first visit creates the run. Both pages use the same run ID, virtual time, and saved site configuration. Pause or change speed in the Lab and reopen either page to see the saved clock state. Try Demo opens the separate campus scenario.
 
 ### Enable Simulation Lab
 

@@ -159,7 +159,7 @@ export default function InvestigationView({ alertId }: { alertId?: string }) {
       {run !== undefined && !selected && (
         <>
           {alertId && <p>This alert is unavailable in the current run’s recent readings.</p>}
-          {!alerts?.length ? <p>No recent alerts to investigate. <Link href="/workspace/lab">Schedule an after-hours load in the Lab.</Link></p> : (
+          {!alerts?.length ? <p>No recent alerts to investigate. <Link href="/workspace/lab?scope=demo">Schedule an after-hours load in the Lab.</Link></p> : (
             <ul>{alerts.map((alert) => (
               <li key={alert.id}><Link href={{ pathname: "/workspace/investigations", query: { alert: alert.id } }}>After-hours demand in {alert.room_name}</Link></li>
             ))}</ul>
