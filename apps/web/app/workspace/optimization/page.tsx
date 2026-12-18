@@ -1,5 +1,7 @@
+import Link from "next/link";
+import OptimizedTwin from "../twin/optimized-twin";
 import OptimizationView from "./optimization-view";
-import RationingView from "./rationing-view";
+import SiteRationing from "./site-rationing";
 import AccountBudgetView from "./account-budget-view";
 
 export default async function OptimizationPage({
@@ -8,8 +10,15 @@ export default async function OptimizationPage({
   searchParams: Promise<{ comparison?: string; view?: string; cut?: string; as_of?: string; scope?: string }>;
 }) {
   const { comparison, view, cut, as_of, scope } = await searchParams;
-  if (view === "rationing") return <RationingView cutId={typeof cut === "string" ? cut : undefined} />;
-  if (view === "budget") return <AccountBudgetView key={`${scope}:${as_of}`} scope={scope} asOf={typeof as_of === "string" && /^\d+$/.test(as_of) ? as_of : undefined} />;
   const comparisonId = typeof comparison === "string" ? comparison : undefined;
-  return <OptimizationView comparisonId={comparisonId} scope={scope === "site" || scope === "demo" ? scope : comparisonId ? "demo" : undefined} />;
+  const source = scope === "site" || scope === "demo" ? scope : cut || comparisonId ? "demo" : undefined;
+  const tabs = [["replays", "Corrective replays"], ["rationing", "Power rationing & relocation"],
+    ["budget", "Reverse budgeting"], ["schedule", "Operational scheduling"]];
+  return <><nav className="twin-orbit" aria-label="Optimization tools">{tabs.map(([id, label]) =>
+    <Link key={id} aria-current={(view ?? "replays") === id ? "page" : undefined}
+      href={{ pathname: "/workspace/optimization", query: { view: id, ...(source ? { scope: source } : {}) } }}>{label}</Link>)}</nav>
+    {view === "rationing" ? <SiteRationing scope={source} cut={cut} />
+      : view === "budget" || (view === "schedule" && source === "demo") ? <AccountBudgetView key={`${source}:${as_of}`} scope={source} asOf={typeof as_of === "string" && /^\d+$/.test(as_of) ? as_of : undefined} />
+      : view === "schedule" ? <OptimizedTwin />
+      : <OptimizationView comparisonId={comparisonId} scope={source} />}</>;
 }

@@ -1,7 +1,9 @@
 from datetime import datetime, timezone
 from unittest import TestCase
+from unittest.mock import patch
+from pydantic import ValidationError
 
-from app.account_runs import _comparison, _view
+from app.account_runs import RunChange, _comparison, _schedule, _view
 from app.site_setup import Site
 
 
@@ -47,6 +49,42 @@ class AccountReplayTests(TestCase):
         ))
         self.assertEqual(comparison["tariff"], self.site.tariff.model_dump())
         self.assertEqual(comparison["corrected"]["above_threshold_minutes"], 0)
+
+    def test_floor_layout_is_frozen_at_scheduling(self):
+        config = self.site.model_dump(mode="json")
+        footprint = {"floor": 2, "x": 3, "z": 1, "width": 5, "depth": 4}
+        config["rooms"][0]["footprint"] = footprint
+        site = Site.model_validate(config)
+        run = {**self.run, "owner_id": ROOM, "config": config}
+        change = RunChange(revision=1, action="after_hours_load", room_id=ROOM)
+        with patch("app.account_runs._load_run", return_value=(run, site)), patch(
+            "app.account_runs._rpc", return_value="scheduled"
+        ) as rpc:
+            _schedule(None, change)
+        self.run["events"][0]["meter_context"] = rpc.call_args.args[1]["meter_context"]
+        config["rooms"][0]["footprint"] = {**footprint, "floor": 3}
+        edited = Site.model_validate(config)
+        live_room, = _view(self.run, edited)["snapshot"]["rooms"]
+        replay = _comparison(self.run, edited, EVENT)
+        self.assertEqual(live_room["footprint"]["floor"], 3)
+        self.assertEqual(replay["room_id"], ROOM)
+        self.assertEqual(replay["floor_rooms"], [{"id": ROOM, "name": "Office", "footprint": footprint}])
+
+    def test_floor_placements_validate_bounds_and_overlap(self):
+        config = self.site.model_dump(mode="json")
+        f = {"floor": 1, "x": 0, "z": 0, "width": 4, "depth": 3}
+        config["rooms"][0]["footprint"] = f
+        other = {**config["rooms"][0], "id": EVENT, "footprint": dict(f)}
+        config["rooms"].append(other)
+        with self.assertRaisesRegex(ValidationError, "overlaps"):
+            Site.model_validate(config)
+        for valid in ({**f, "x": 4}, {**f, "floor": 2}):
+            other["footprint"] = valid
+            Site.model_validate(config)
+        for invalid in ({**f, "width": 0}, {**f, "floor": 100}, {**f, "z": 1.5}):
+            other["footprint"] = invalid
+            with self.assertRaises(ValidationError):
+                Site.model_validate(config)
 
     def test_unobserved_or_unavailable_event_cannot_be_replayed(self):
         self.run["virtual_ts"] = "2026-12-18T18:34:59Z"

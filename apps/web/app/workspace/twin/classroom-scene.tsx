@@ -48,7 +48,7 @@ class SceneBoundary extends Component<{ children: ReactNode }, { failed: boolean
   render() { return this.state.failed ? fallback : this.props.children; }
 }
 
-export default function ClassroomScene({ overThreshold, angle }: { overThreshold: boolean; angle: number }) {
+export default function ClassroomScene({ overThreshold, angle, furnished }: { furnished: boolean; overThreshold: boolean; angle: number }) {
   const floorColor = overThreshold ? "#8e491f" : "#176957";
   const edgeColor = overThreshold ? "#ffb760" : "#53e8bb";
   return (
@@ -71,6 +71,7 @@ export default function ClassroomScene({ overThreshold, angle }: { overThreshold
           <Block position={[0, .81, -3.04]} size={[8.27, 1.64, .18]} color="#adc1cb" />
           <Block position={[-4.05, .36, .03]} size={[.18, .72, 6]} color="#778e9b" />
           <Block position={[4.05, .25, -.57]} size={[.18, .5, 4.7]} color="#607989" />
+          {furnished && <>
           <Block position={[-.48, 1.07, -2.93]} size={[3.34, .86, .08]} color="#344f58" />
           <Block position={[2.51, 1.12, -2.93]} size={[1.75, .55, .07]} color="#7eaec1" />
           <Block position={[2.51, 1.12, -2.88]} size={[.045, .56, .04]} color="#b2c7ce" />
@@ -80,6 +81,7 @@ export default function ClassroomScene({ overThreshold, angle }: { overThreshold
           {[-2.55, -.84, .84, 2.55].map((x) =>
             [-.86, .65, 2.12].map((z) => <Desk key={`${x}:${z}`} x={x} z={z} />)
           )}
+          </>}
         </Canvas>
       </SceneBoundary>
     </div>

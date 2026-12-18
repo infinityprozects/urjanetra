@@ -212,6 +212,22 @@ code { overflow-wrap: anywhere; }
 }
 .twin-load small { font-size: .9rem; color: var(--muted); }
 .twin-legend { font-size: .9rem; margin-block: .65rem 1rem; }
+.case-queue { overflow-x: auto; }
+.case-update fieldset { display: grid; gap: .8rem; max-width: 44rem; padding: 1rem; border: 1px solid var(--border); }
+.case-update label { display: grid; gap: .25rem; }
+.case-update textarea { min-height: 5rem; resize: vertical; font: inherit; }
+.case-update button { justify-self: start; }
+.site-supply-form { display: grid; gap: 1rem; margin-block: 1rem; }
+.site-supply-form fieldset { min-width: 0; display: flex; align-items: start; flex-wrap: wrap; gap: .75rem 1.25rem; padding: 1rem; }
+.site-supply-form fieldset fieldset { display: grid; flex: 1 1 16rem; }
+.site-supply-form fieldset fieldset div { display: grid; gap: .65rem; }
+.site-supply-form fieldset > p { width: 100%; }
+.site-supply-form fieldset p { margin: 0; }
+.site-supply-form legend { padding-inline: .4rem; font-weight: 600; }
+.site-supply-form input[type="number"] { max-width: 7rem; }
+.site-supply-form > button { justify-self: start; }
+nav[aria-label="Optimization tools"] { margin: 1rem auto; gap: .75rem 1.25rem; }
+nav[aria-label="Optimization tools"] a[aria-current="page"] { font-weight: 700; text-decoration: underline; }
 .twin-orbit { display: flex; flex-wrap: wrap; gap: .5rem; }
 .twin-timeline {
   display: flex;
@@ -268,6 +284,10 @@ code { overflow-wrap: anywhere; }
 .forecast-alerts li { background: var(--panel); border-left: 3px solid #ffb760; padding: .65rem .85rem; }
 .forecast-alerts p { margin: .25rem 0; }
 
+.site-intelligence > section { overflow-x: auto; }
+.site-intelligence .intelligence-sections button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.site-intelligence figure { margin-inline: 0; }
+.site-intelligence figcaption { margin-bottom: .5rem; }
 .intelligence-sections { display: flex; gap: .5rem 1.15rem; flex-wrap: wrap; margin-block: 1rem 1.5rem; }
 .submeter-stack { display: flex; height: .8rem; overflow: hidden; border-radius: .4rem; background: var(--panel); }
 .submeter-stack span { flex-basis: 0; }

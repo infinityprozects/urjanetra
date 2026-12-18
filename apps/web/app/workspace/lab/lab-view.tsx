@@ -31,7 +31,7 @@ type Run = {
   };
 };
 type RunAction = { action: "pause" | "resume" | "after_hours_load" } | { action: "speed"; speed: number };
-type SiteLoadAction = { action: "after_hours_load"; room_id: string };
+type SiteLoadAction = { action: "after_hours_load" | "efficiency_drift"; room_id: string };
 
 export default function LabView({ demo }: { demo: boolean }) {
   const { session, error } = useAccount();
@@ -161,7 +161,7 @@ function LabRun({ accessToken }: { accessToken?: string }) {
           </dl>
           {accountRun ? (
             <section aria-labelledby="site-load-title">
-              <h3 id="site-load-title">After-hours load</h3>
+              <h3 id="site-load-title">Room load scenarios</h3>
               <p>Add a simulated load for 30 minutes in the room’s next unscheduled window. The alert appears after three completed five-minute readings above standby.</p>
               <form className="forecast-limit-form" onSubmit={(event) => {
                 event.preventDefault();
@@ -173,7 +173,9 @@ function LabRun({ accessToken }: { accessToken?: string }) {
                   {run.snapshot.rooms.map((room) => <option key={room.id} value={room.id}>{room.name}</option>)}
                 </select>
                 <button disabled={!roomId || pending}>Schedule after-hours load</button>
+                <button type="button" disabled={!roomId || pending} onClick={() => void mutate({ action: "efficiency_drift", room_id: roomId })}>Simulate rising demand</button>
               </form>
+              <p>Rising demand develops across six five-minute readings during scheduled use. Compare it against matching weekly readings in Investigations.</p>
               {events.length > 0 && <ul>{events.map((event) => (
                 <li key={event.id}>{event.room_name} · {event.status} · {formatTime.format(new Date(event.starts_at))} IST</li>
               ))}</ul>}

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readAccountSite, useAccount, writeAccountSite } from "../../auth/account";
+import LayoutEditor from "./layout-editor";
 import { RoomFields, SiteDetails } from "../../setup/site-fields";
 import { sectors, siteSnapshot, type Presets, type Site } from "../../setup/site-config";
 
@@ -95,6 +96,7 @@ function SavedSiteEditor({ client, userId }: { client: SupabaseClient; userId: s
           <p>Standby demand runs continuously. Additional equipment demand follows each room’s operating hours.</p>
           <RoomFields site={draft} presets={presets} busy={busy} onChange={(rooms) => edit({ rooms })} />
         </section>
+        <LayoutEditor rooms={draft.rooms} busy={busy} onChange={(rooms) => edit({ rooms })} />
         {saveError && <p role="alert">{saveError}</p>}
         {message && <p role="status">{message}</p>}
         <div className="setup-actions twin-orbit">

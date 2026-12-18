@@ -25,6 +25,14 @@ class LoadEvent:
     extra_kw: float
     meter_room: Optional[Room] = None
     meter_sector: Optional[str] = None
+    rising: bool = False
+
+    def extra_at(self, stamp):
+        if not self.start_s <= stamp < self.end_s:
+            return 0.0
+        if self.rising:
+            return self.extra_kw * min(1, (stamp - self.start_s + INTERVAL_SECONDS) / (self.end_s - self.start_s))
+        return self.extra_kw
 
 
 @dataclass(frozen=True)
@@ -84,23 +92,49 @@ def room_load_components(sector: str, room: Room, tick: int, events: tuple = ())
     activity = 0.25 if weekday >= 5 and sector in ("education", "commercial") else 1
     temperature_factor = 1 + 0.12 * cos((local_second / 3600 - 15) * pi / 12)
     noise = Random(f"{sector}:{room.id}:{tick}").uniform(0.94, 1.06)
-    extra_kw = sum(event.extra_kw for event in events
-                   if event.room_id == room.id and event.start_s <= start_s < event.end_s)
+    extra_kw = sum(event.extra_at(start_s) for event in events if event.room_id == room.id)
     return room.base_kw * noise, scheduled * room.active_kw * activity * temperature_factor * noise, extra_kw * noise
 
 
-def room_reading(sector: str, room: Room, tick: int, events: tuple = ()) -> RoomReading:
+def destination_id(shift):
+    return str(shift.destination_id or shift.room_id)
+
+
+def shift_affects(shift, room_id):
+    return room_id in (str(shift.room_id), destination_id(shift))
+
+
+def shifted_work(sector, room, tick, active, shifts, *, forecast=False):
+    stamp = tick * INTERVAL_SECONDS
+    if any(str(s.room_id) == room.id and s.start <= stamp < s.end for s in shifts):
+        active = 0.0
+    for shift in shifts:
+        original = stamp - shift.delay
+        if destination_id(shift) == room.id and shift.start <= original < shift.end:
+            captured = Room(room.id, room.name, 0, shift.active_kw, ((0, 24),))
+            _, moved, _ = room_load_components(shift.sector, captured, original // INTERVAL_SECONDS)
+            if forecast:
+                moved *= shift.scales[((original + OFFSET_SECONDS) // 3600) - ((shift.start + OFFSET_SECONDS) // 3600)]
+            active += moved
+    return active
+
+
+def room_reading(sector: str, room: Room, tick: int, events: tuple = (), shifts: tuple = ()) -> RoomReading:
     start_s = tick * INTERVAL_SECONDS
     for event in events:
         if event.meter_room is not None and event.room_id == room.id and event.start_s <= start_s < event.end_s:
             room = event.meter_room
             sector = event.meter_sector or sector
             break
-    return RoomReading(room.id, start_s, sum(room_load_components(sector, room, tick, events)),
-                       is_scheduled(room, start_s), room.base_kw)
+    base, work, extra = room_load_components(sector, room, tick, events)
+    displaced = any(str(s.room_id) == room.id and s.start <= start_s < s.end for s in shifts)
+    received = any(destination_id(s) == room.id and s.start + s.delay <= start_s < s.end + s.delay for s in shifts)
+    scheduled = received or (is_scheduled(room, start_s) and not displaced)
+    return RoomReading(room.id, start_s, base + shifted_work(sector, room, tick, work, shifts) + extra,
+                       scheduled, room.base_kw)
 
 
-def snapshot(sector: str, now: datetime, events: tuple = (), *, site=None) -> dict:
+def snapshot(sector: str, now: datetime, events: tuple = (), *, site=None, shifts=()) -> dict:
     name, rooms = PRESETS[sector] if site is None else site
     bucket = int(now.timestamp()) // INTERVAL_SECONDS
     interval_start = bucket * INTERVAL_SECONDS
@@ -112,9 +146,11 @@ def snapshot(sector: str, now: datetime, events: tuple = (), *, site=None) -> di
 
     for room in rooms:
         room_events = tuple(event for event in events if event.room_id == room.id)
+        room_shifts = tuple(s for s in shifts if shift_affects(s, room.id))
         power_by_interval = []
         for index, tick in enumerate(range(first_bucket, bucket + 1)):
-            power = room_reading(sector, room, tick, room_events).power_kw
+            point = room_reading(sector, room, tick, room_events, room_shifts)
+            power = point.power_kw
             power_by_interval.append(power)
             total_power_by_interval[index] += power
 
@@ -124,6 +160,7 @@ def snapshot(sector: str, now: datetime, events: tuple = (), *, site=None) -> di
             "id": room.id,
             "name": room.name,
             "power_kw": power_by_interval[-1],
+            "scheduled": point.scheduled,
             "energy_today_kwh": (completed + partial) / 3600,
         })
 

@@ -5,8 +5,9 @@ from .billing import Tariff
 from .simulation import INTERVAL_SECONDS, OFFSET_SECONDS, PRESETS, LoadEvent, Room, room_reading
 
 
-def _compare_window(sector, room, event, start_s, end_s, rate_at):
-    threshold_kw = room.base_kw + STANDBY_MARGIN_KW
+def _compare_window(sector, room, event, start_s, end_s, rate_at, threshold_kw=None):
+    if threshold_kw is None:
+        threshold_kw = room.base_kw + STANDBY_MARGIN_KW
     hours = INTERVAL_SECONDS / 3600
     readings = []
     for stamp in range(start_s, end_s, INTERVAL_SECONDS):
@@ -47,9 +48,9 @@ def compare_correction(sector: str, event: LoadEvent, start_s: int, end_s: int, 
 
 
 def compare_site_correction(sector: str, room: Room, event: LoadEvent, start_s: int, end_s: int,
-                            tariff: Tariff) -> dict:
+                            tariff: Tariff, threshold_kw=None) -> dict:
     def rate_at(stamp):
         local_minute = (stamp + OFFSET_SECONDS) % 86400 // 60
         return tariff.rate_paise(local_minute) / 100
 
-    return _compare_window(sector, room, event, start_s, end_s, rate_at)
+    return _compare_window(sector, room, event, start_s, end_s, rate_at, threshold_kw)

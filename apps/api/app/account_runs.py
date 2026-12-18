@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 from dataclasses import asdict
@@ -7,17 +8,29 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import Request as IncomingRequest
+from starlette.concurrency import run_in_threadpool
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
+from .technicians import MemberChange, Report, assigned_work, auth_account, manage_members
+from .budget_search import choose_plan, room_choices
+from .site_rationing import SupplyRequest, plan_supply
+from .site_approvals import _site_request, save_approvals
+from .twin_history import compare_periods, history_window, site_periods, versioned_update
+from .schedule_preview import apply_approved_forecast, schedule_preview
+from .forecast import HOUR, calendar_slot, hour_start
+from .room_forecast import room_calendar_profile, room_forecast
 from .alerts import after_hours_alerts
-from .billing import Tariff
+from .billing import Tariff, month_bounds
+from .site_billing import monthly_site_bill
 from .clock import parse_timestamp
 from .corrections import compare_site_correction
-from .investigations import investigate_after_hours
-from .simulation import INTERVAL_SECONDS, OFFSET_SECONDS, LoadEvent, Room, is_scheduled, room_reading
-from .site_setup import SavedTariff, Site, configured_rooms, read_site
+from .investigations import detect_rising_demand, investigate_after_hours, matched_reference
+from .casework import CaseUpdate, STEPS, advance_case, case_state
+from .simulation import INTERVAL_SECONDS, OFFSET_SECONDS, shift_affects, LoadEvent, Room, is_scheduled, room_load_components, room_reading
+from .site_setup import ApprovedShift, SavedTariff, Site, configured_rooms, read_site
 
 router = APIRouter(prefix="/v1/site/run")
 bearer = HTTPBearer(auto_error=False)
@@ -26,7 +39,7 @@ EVENT_SECONDS = 30 * 60
 
 class RunChange(BaseModel):
     revision: int = Field(ge=0, le=2147483647)
-    action: Literal["pause", "resume", "speed", "after_hours_load", "apply_correction"]
+    action: Literal["pause", "resume", "speed", "after_hours_load", "efficiency_drift", "apply_correction"]
     speed: Literal[1, 10, 60, 1440, None] = None
     room_id: Optional[UUID] = None
     alert_id: Optional[UUID] = None
@@ -37,7 +50,7 @@ class RunChange(BaseModel):
     def validate_action(self):
         if (self.action == "speed") != (self.speed is not None):
             raise ValueError("Supply a speed only for a speed change.")
-        if (self.action == "after_hours_load") != (self.room_id is not None):
+        if (self.action in ("after_hours_load", "efficiency_drift")) != (self.room_id is not None):
             raise ValueError("Select a room to schedule an after-hours load.")
         if self.action == "apply_correction":
             if self.alert_id is None or not self.confirmed_discretionary or self.preview_tariff is None:
@@ -102,14 +115,63 @@ def _event_load(event):
     context = event["meter_context"]
     return LoadEvent(event["room_id"], int(parse_timestamp(event["starts_at"]).timestamp()),
                      int(parse_timestamp(event["ends_at"]).timestamp()), event["extra_kw"],
-                     Room(**context["room"]), context["sector"])
+                     Room(**context["room"]), context["sector"], context.get("profile") == "rising")
 
 
 def _observed_alert(load, now_s):
     completed = range(load.start_s // INTERVAL_SECONDS,
                       min(load.end_s, int(now_s)) // INTERVAL_SECONDS)
-    readings = (room_reading(load.meter_sector, load.meter_room, tick, (load,)) for tick in completed)
-    return next(after_hours_alerts(readings), None)
+    readings = [room_reading(load.meter_sector, load.meter_room, tick, (load,)) for tick in completed]
+    alert = next(after_hours_alerts(readings), None)
+    if alert or len(readings) < 6 or not all(r.scheduled for r in readings):
+        return alert
+    return detect_rising_demand(readings, [matched_reference(load.meter_sector, load.meter_room, r) for r in readings])
+
+
+def _run_shifts(run, site):
+    return tuple(s for s in site.approved_shifts if str(s.run_id) == run["id"])
+
+
+def _allocations(run, site):
+    return [a for a in site.supply_allocations if str(a.run_id) == run["id"]]
+
+
+def _reserved_supply(run, site):
+    return [(a.start, a.end) for a in _allocations(run, site)]
+
+
+def _shift_status(shift, now_s):
+    if now_s < shift.start:
+        return "Scheduled"
+    if now_s < shift.start + shift.delay:
+        return "Deferred"
+    if now_s < shift.end + shift.delay:
+        return "Running in new window"
+    return "Completed"
+
+
+def _case_evidence(event, now_s):
+    load = _event_load(event)
+    alert = _observed_alert(load, now_s)
+    if not alert:
+        return None
+    context = event["meter_context"]
+    tariff = Tariff(**context["tariff"]) if context.get("tariff") else None
+    excess_kwh = cost = 0.0
+    for p in alert["readings"]:
+        reference = p.get("expected_kw", alert["threshold_kw"])
+        energy = max(0, p["power_kw"] - reference) * p["duration_s"] / 3600
+        minute = (int(parse_timestamp(p["start_ts"]).timestamp()) + OFFSET_SECONDS) % 86400 // 60
+        rate = tariff.rate_paise(minute) / 100 if tariff else context["rate"]
+        excess_kwh += energy
+        cost += energy * rate
+    observed = sum(p["power_kw"] * p["duration_s"] / 3600 for p in alert["readings"])
+    fraction = excess_kwh / observed if observed else 0
+    investigation = investigate_after_hours(alert, context["rate"])
+    investigation["preview"]["estimated_avoided_inr"] = cost
+    return {**alert, "id": event["id"], "kind": alert.get("kind", "after_hours"), "room_name": load.meter_room.name,
+            "severity": "high" if fraction >= 0.5 else "moderate", "excess_kwh": excess_kwh, "excess_inr": cost,
+            "investigation": investigation}
 
 
 def _view(run, site):
@@ -127,12 +189,19 @@ def _view(run, site):
                 "scheduled" if now_s < load.start_s else "active" if now_s < load.end_s else "ended"
             ),
         })
-        alert = _observed_alert(load, now_s)
+        alert = _case_evidence(event, now_s)
         if alert:
-            alerts.append({**alert, "id": event["id"], "room_name": load.meter_room.name,
-                           "investigation": investigate_after_hours(alert, event["meter_context"]["rate"])})
+            alerts.append(alert)
+    shifts = _run_shifts(run, site)
+    reading = read_site(site, now, tuple(loads_today), shifts)
+    reading["supply_allocations"] = [a.model_dump(mode="json", exclude={"moves"}) for a in _allocations(run, site) if a.end > local_day]
+    reading["approved_schedules"] = [
+        {"id": s.id, "room_id": str(s.room_id), "room_name": s.name, "destination_name": s.destination_name, "start": s.start,
+         "end": s.end, "delay": s.delay, "status": _shift_status(s, now_s)}
+        for s in shifts if s.end + s.delay > local_day
+    ]
     return {"id": run["id"], "revision": run["revision"], "speed": run["speed"], "running": run["running"],
-            "snapshot": read_site(site, now, tuple(loads_today)), "events": events,
+            "snapshot": reading, "events": events,
             "alerts": sorted(alerts, key=lambda alert: alert["detected_ts"], reverse=True)}
 
 
@@ -146,18 +215,33 @@ def _schedule(credentials, change):
     now_s = int(parse_timestamp(run["virtual_ts"]).timestamp())
     interval = INTERVAL_SECONDS
     first = (now_s // interval + 1) * interval
+    shifts = [s for s in _run_shifts(run, site) if shift_affects(s, room.id)]
+    rising = change.action == "efficiency_drift"
+    if rising and room.active_kw <= 0:
+        raise HTTPException(422, "Choose a room with scheduled active equipment.")
     for start in range(first, first + 86400, interval):
-        if all(not is_scheduled(room, tick) for tick in range(start, start + EVENT_SECONDS, interval)):
+        if any(start < right and start + EVENT_SECONDS > left for left, right in _reserved_supply(run, site)):
+            continue
+        if any(start < s.end + s.delay and start + EVENT_SECONDS > s.start for s in shifts):
+            continue
+        if all(is_scheduled(room, tick) == rising for tick in range(start, start + EVENT_SECONDS, interval)):
             break
     else:
-        raise HTTPException(409, "This room has no 30-minute off-hours window in the next day.")
+        raise HTTPException(409, "No available 30-minute window matches this scenario in the next day.")
     # Simulated meter variation is bounded at six percent, including when standby is high.
     extra_kw = 3 + 0.07 * room.base_kw
+    if rising:
+        extra_kw = min(2000, max(3, 0.85 * (room.base_kw + room.active_kw)))
+    target = next(item for item in site.rooms if str(item.id) == room.id)
+    floor_rooms = [
+        {"id": str(item.id), "name": item.name, "footprint": item.footprint.model_dump(exclude_none=True)}
+        for item in site.rooms if target.footprint and item.footprint and item.footprint.floor == target.footprint.floor
+    ]
     result = _rpc("schedule_account_site_load", {
         "site_owner": run["owner_id"], "expected_revision": change.revision, "expected_config": run["config"],
         "target_room": room.id, "observed_virtual_time": run["virtual_ts"],
         "event_start": datetime.fromtimestamp(start, timezone.utc).isoformat(), "load_kw": extra_kw,
-        "meter_context": {"room": asdict(room), "sector": site.sector, "rate": (
+        "meter_context": {"profile": "rising" if rising else "constant", "tariff": (site.tariff or SavedTariff()).model_dump(), "floor_rooms": floor_rooms, "room": asdict(room), "sector": site.sector, "rate": (
             site.tariff.regular_paise / 100 if site.tariff else 8
         )},
     }, service=True)
@@ -179,9 +263,10 @@ def _comparison(run, site, event_id):
     start_s = int(parse_timestamp(alert["first_observed_ts"]).timestamp())
     end_s = int(parse_timestamp(alert["detected_ts"]).timestamp())
     tariff = (site.tariff or SavedTariff()).model_dump()
-    return {"id": event_id, "alert_id": event_id, "original_run_id": run["id"],
+    return {"id": event_id, "kind": alert.get("kind", "after_hours"), "alert_id": event_id, "original_run_id": run["id"], "room_id": load.room_id,
+            "floor_rooms": event["meter_context"].get("floor_rooms", []),
             "starts_at": alert["first_observed_ts"], "ends_at": alert["detected_ts"], "tariff": tariff,
-            **compare_site_correction(load.meter_sector, load.meter_room, load, start_s, end_s, Tariff(**tariff))}
+            **compare_site_correction(load.meter_sector, load.meter_room, load, start_s, end_s, Tariff(**tariff), alert["threshold_kw"])}
 
 
 def _saved_replays(credentials, event=None):
@@ -222,6 +307,425 @@ def read_account_run(alert: Optional[UUID] = None,
     return view
 
 
+@router.get("/cases")
+def read_cases(alert: Optional[UUID] = None, credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer)):
+    from .demo_runs import _store
+    run, site = _load_run(credentials, selected=alert)
+    events = run["events"]
+    if len(events) >= 30:
+        events = []
+        filters = {"run_id": "eq." + run["id"], "created_revision": f'lte.{run["revision"]}', "order": "id", "limit": "100"}
+        while True:
+            page = _store("GET", filters, resource="account_site_load_events")
+            events.extend(page)
+            if len(page) < 100:
+                break
+            filters["id"] = "gt." + page[-1]["id"]
+    cases, detail, previous = [], None, {}
+    now_s = parse_timestamp(run["virtual_ts"]).timestamp()
+    for event in sorted(events, key=lambda e: (parse_timestamp(e["starts_at"]), e["id"])):
+        evidence = _case_evidence(event, now_s)
+        if evidence is None:
+            continue
+        state = case_state(event)
+        key = (event["room_id"], evidence["kind"])
+        summary = {k: evidence[k] for k in ("id", "room_name", "kind", "severity", "excess_kwh", "excess_inr", "detected_ts")}
+        summary.update(status=state["status"], assignee=state["assignee"], previous_id=previous.get(key))
+        cases.append(summary)
+        previous[key] = event["id"]
+        if str(alert) == event["id"]:
+            detail = {**evidence, **summary, "workflow": {**state, "next": STEPS[state["status"]]}}
+    result = {"revision": run["revision"], "cases": list(reversed(cases)), "selected": detail}
+    if detail:
+        saved = _saved_replays(credentials, alert)
+        result.update(replay_preview=saved[0] if saved else _comparison({**run, "events": events}, site, str(alert)), replay_saved=bool(saved))
+    return result
+
+
+@router.post("/cases")
+def update_case(change: CaseUpdate, credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer)):
+    from .demo_runs import _store
+    run, _ = _load_run(credentials, selected=change.case_id)
+    event = next((e for e in run["events"] if e["id"] == str(change.case_id)), None)
+    if event is None or not _case_evidence(event, parse_timestamp(run["virtual_ts"]).timestamp()):
+        raise HTTPException(404, "This case is unavailable in your run.")
+    replay = _saved_replays(credentials, change.case_id) if change.status in ("applied", "verified") else []
+    state = advance_case(event, change, run["virtual_ts"], replay[0] if replay else None)
+    if change.status == "assigned" and change.account_id:
+        member = run["config"].get("technicians", {}).get(str(change.account_id))
+        if not member:
+            raise HTTPException(422, "Choose a current site technician.")
+        state.update(account_id=str(change.account_id), grant=member["grant"], assignee=member["name"])
+        state["history"][-1]["assignee"] = member["name"]
+    elif change.status not in ("assigned","investigating"):
+        previous = case_state(event)
+        state.update({k:previous[k] for k in ("account_id","grant") if k in previous})
+    rows = _store("PATCH", {"id": "eq." + event["id"], "run_id": "eq." + run["id"], "select": "id",
+                  "meter_context->casework->>version": "eq." + str(change.version) if change.version else "is.null"},
+                  {"meter_context": {**event["meter_context"], "casework": state}}, "return=representation",
+                  resource="account_site_load_events")
+    if not rows:
+        raise HTTPException(409, "Another update was saved. Reload the case before continuing.")
+    return {**state, "next": STEPS[state["status"]]}
+
+
+@router.post("/blueprint")
+async def blueprint(request: IncomingRequest, page: int = Query(1,ge=1,le=6),
+                    credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer)):
+    from .bill_review import MAX_BYTES
+    from .blueprints import read_in_worker
+    await run_in_threadpool(auth_account, credentials)
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data)+len(chunk)>MAX_BYTES:
+            raise HTTPException(413,"Choose a plan up to 5 MB.")
+        data.extend(chunk)
+    try:
+        return await run_in_threadpool(read_in_worker,bytes(data),page)
+    except ValueError as err:
+        raise HTTPException(422,str(err)) from err
+
+
+@router.get("/technicians")
+def technician_members(credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer)):
+    run, _ = _load_run(credentials)
+    return run["config"].get("technicians", {})
+
+
+@router.post("/technicians")
+def technician_member_change(change: MemberChange, credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer)):
+    run, _ = _load_run(credentials)
+    return manage_members(run, credentials, change)
+
+
+@router.get("/assignments")
+def my_assignments(credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer)):
+    return assigned_work(auth_account(credentials), _case_evidence)
+
+
+@router.post("/assignments")
+def report_assignment(report: Report, credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer)):
+    return assigned_work(auth_account(credentials), _case_evidence, report)
+
+
+@router.get("/billing")
+def account_billing(as_of: Optional[int] = Query(None, ge=0), budget_paise: Optional[int] = Query(None, ge=0, le=1000000000),
+                    credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer)):
+    run, site = _load_run(credentials)
+    return _bill_for_run(run, site, as_of, budget_paise)
+
+
+def _bill_for_run(run, site, as_of=None, budget_paise=None, extra_shifts=(), planning=False):
+    latest = int(parse_timestamp(run["virtual_ts"]).timestamp()) // INTERVAL_SECONDS * INTERVAL_SECONDS
+    start, _ = month_bounds(latest)
+    cutoff = latest if as_of is None else as_of
+    if not start <= cutoff <= latest or cutoff % INTERVAL_SECONDS:
+        raise HTTPException(409, "Choose a completed interval in the current simulation month.")
+    events = _period_events(run, start, cutoff)
+    return monthly_site_bill(site.name, site.sector, configured_rooms(site), cutoff,
+                             Tariff(**(site.tariff or SavedTariff()).model_dump()), budget_paise,
+                             shifts=_run_shifts(run, site) + tuple(extra_shifts), events=tuple(_event_load(e) for e in events), planning=planning)
+
+
+def _period_events(run, start, cutoff):
+    events = run["events"]
+    if len(events) >= 30:
+        # The activity RPC only guarantees the latest 30 plus today's events.
+        from .demo_runs import _store
+        events = []
+        while True:
+            page = _store("GET", {"run_id": "eq." + run["id"], "created_revision": f'lte.{run["revision"]}',
+                "ends_at": "gt." + datetime.fromtimestamp(start, timezone.utc).isoformat(),
+                "starts_at": "lt." + datetime.fromtimestamp(cutoff, timezone.utc).isoformat(),
+                "order": "starts_at,id", "limit": "100", "offset": str(len(events))}, resource="account_site_load_events")
+            events.extend(page)
+            if len(page) < 100:
+                break
+    return events
+
+
+@router.get("/intelligence")
+def account_intelligence(room_id: Optional[UUID] = None, credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer)):
+    from .site_intelligence import analyze
+    run, site = _load_run(credentials)
+    rooms = tuple(r for r in configured_rooms(site) if room_id is None or r.id == str(room_id))
+    if not rooms:
+        raise HTTPException(404, "Choose a room from this site.")
+    now = parse_timestamp(run["virtual_ts"])
+    cutoff = int(now.timestamp()) // INTERVAL_SECONDS * INTERVAL_SECONDS
+    events = _period_events(run, cutoff - 2 * 86400 - INTERVAL_SECONDS, cutoff)
+    inventory = {str(r.id): (r.name, r.equipment) for r in site.rooms}
+    return analyze(site.name, site.sector, inventory, rooms, now, tuple(_event_load(e) for e in events), _run_shifts(run, site))
+
+
+class ConfigEdit(BaseModel):
+    previous: Site
+    site: Site
+
+
+@router.post("/config-edit")
+def edit_site_config(edit: ConfigEdit, credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer)):
+    run, _ = _load_run(credentials)
+    rows = _site_request(credentials, run["owner_id"], {"select": "config,xmin"})
+    if not rows or rows[0]["config"] != run["config"]:
+        raise HTTPException(409, "The site changed. Reload it before saving.")
+    current = rows[0]["config"]
+    def visible(config):
+        return {k: v for k, v in config.items() if k != "twin_history"}
+    if Site.model_validate(current) != edit.previous:
+        raise HTTPException(409, "The site changed. Reload it before saving.")
+    # Keep the client's optional-field representation compatible with earlier saves.
+    candidate = edit.site.model_dump(mode="json", exclude_unset=True)
+    updated = versioned_update(current, candidate, run["id"], parse_timestamp(run["virtual_ts"]).timestamp())
+    if updated != current and not _site_request(credentials, run["owner_id"], {
+        "select": "owner_id", "xmin": "eq." + str(rows[0]["xmin"])}, updated):
+        raise HTTPException(409, "A concurrent edit was saved. Reload the site.")
+    return visible(updated)
+
+
+@router.get("/history")
+def site_history(start: Optional[int] = None, end: Optional[int] = None,
+                 mode: Literal["schedule", "events"] = "schedule",
+                 credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer)):
+    run, site = _load_run(credentials)
+    try:
+        earliest, latest, left, right = history_window(parse_timestamp(run["virtual_ts"]).timestamp(), start, end)
+        journal = run["config"].get("twin_history", {})
+        if journal.get("run_id") == run["id"]:
+            earliest = max(earliest, journal.get("oldest", earliest))
+            if start is None and end is None:
+                left = max(left, earliest)
+        periods, tracked = site_periods(run["config"], run["id"], left, right)
+    except ValueError as err:
+        raise HTTPException(422, str(err)) from err
+    events = tuple(_event_load(e) for e in _period_events(run, left, right))
+    return {**compare_periods(periods, left, right, events, _run_shifts(run, site), mode), "earliest": earliest,
+            "latest": latest, "tracked_from": tracked, "run_id": run["id"]}
+
+
+def _site_room_forecast(run, site, rooms):
+    footprints = {str(r.id): r.footprint.model_dump(exclude_none=True) for r in site.rooms if r.footprint}
+    forecast = room_forecast(site.name, site.sector, rooms, parse_timestamp(run["virtual_ts"]), footprints)
+    inventory = {str(r.id): r.equipment for r in site.rooms}
+    for r in forecast["rooms"]:
+        r["equipment"] = [unit.model_dump() for unit in inventory[r["id"]]]
+    return forecast
+
+
+@router.get("/room-forecast")
+def account_room_forecast(credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer)):
+    run, site = _load_run(credentials)
+    rooms = configured_rooms(site)
+    forecast = _site_room_forecast(run, site, rooms)
+    if site.approved_shifts:
+        apply_approved_forecast(forecast, site.sector, rooms, _run_shifts(run, site))
+    return forecast
+
+
+@router.get("/optimized-future")
+def optimized_future(room_id: UUID, max_delay: int = Query(2, ge=0, le=6),
+                     objective: Literal["peak", "cost"] = "peak",
+                     credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer)):
+    run, site = _load_run(credentials)
+    return _proposal(run, site, room_id, max_delay, objective)
+
+
+def _proposal(run, site, room_id, max_delay, objective):
+    rooms = configured_rooms(site)
+    selected = next((r for r in rooms if r.id == str(room_id)), None)
+    if selected is None:
+        raise HTTPException(404, "This room is unavailable in your site.")
+    forecast = _site_room_forecast(run, site, rooms)
+    tariff = Tariff(**(site.tariff or SavedTariff()).model_dump())
+    result = schedule_preview(forecast, site.sector, rooms, selected, max_delay, objective, tariff, _run_shifts(run, site),
+                              blocked=_reserved_supply(run, site))
+    if result["change"]:
+        # Bind the displayed decision to the site, clock revision and forecast horizon.
+        fields = [run["id"], run["revision"], run["config"], forecast["hours"][0]["starts_at"],
+                  str(room_id), max_delay, objective, result["change"]]
+        result["proposal_id"] = hashlib.sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest()
+    return result
+
+
+class ScheduleApproval(BaseModel):
+    proposal_id: str = Field(pattern="^[0-9a-f]{64}$")
+    room_id: UUID
+    max_delay: int = Field(ge=0, le=6)
+    objective: Literal["peak", "cost"]
+
+
+@router.post("/optimized-future")
+def approve_schedule(approval: ScheduleApproval, credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer)):
+    run, site = _load_run(credentials)
+    if any(s.id == approval.proposal_id for s in _run_shifts(run, site)):
+        return {"approved": True, "id": approval.proposal_id}
+    result = _proposal(run, site, approval.room_id, approval.max_delay, approval.objective)
+    if result.get("proposal_id") != approval.proposal_id:
+        raise HTTPException(409, "The run or proposal changed. Review the latest comparison.")
+    room = next(r for r in configured_rooms(site) if r.id == str(approval.room_id))
+    shift = _make_shift(run, site, room, result["change"], approval.proposal_id)
+    month_start, _ = month_bounds(int(parse_timestamp(run["virtual_ts"]).timestamp()))
+    save_approvals(credentials, run, [shift.model_dump(mode="json")], month_start)
+    return {"approved": True, "id": shift.id}
+
+
+def _make_shift(run, site, room, change, shift_id):
+    start, end = (int(parse_timestamp(change[key]).timestamp()) for key in ("from_start", "from_end"))
+    delay = change["delay_minutes"] * 60
+    for event in run["events"]:
+        load = _event_load(event)
+        if load.room_id == room.id and load.start_s < end + delay and load.end_s > start:
+            raise HTTPException(409, "A Lab event overlaps this room's proposed shift.")
+    now = parse_timestamp(run["virtual_ts"])
+    # Freeze the original forecast's hourly scaling for work that moves across hour or day boundaries.
+    normal = room_forecast(site.name, site.sector, (room,), now)
+    hourly = {int(parse_timestamp(h["starts_at"]).timestamp()): h["total_kw"] for h in normal["hours"]}
+    scales = []
+    for hour in range(hour_start(start), hour_start(end - 1) + HOUR, HOUR):
+        raw = sum(sum(room_load_components(site.sector, room, stamp // INTERVAL_SECONDS))
+                  for stamp in range(hour, hour + HOUR, INTERVAL_SECONDS))
+        scales.append(hourly[hour] * (HOUR // INTERVAL_SECONDS) / raw if raw else 0)
+    return ApprovedShift(id=shift_id, run_id=run["id"], room_id=room.id,
+                          name=room.name, start=start, end=end, delay=delay, active_kw=room.active_kw,
+                          sector=site.sector, scales=scales)
+
+
+class BudgetPlanRequest(BaseModel):
+    budget_paise: int = Field(ge=0, le=1000000000)
+    # Only explicitly flexible rooms may move. Deadlines are absolute simulation timestamps.
+    deadlines: dict[UUID, int] = Field(min_length=1, max_length=16)
+    proposal_id: Optional[str] = Field(default=None, pattern="^[0-9a-f]{64}$")
+
+
+@router.post("/budget-plan")
+def budget_plan(request: BudgetPlanRequest, credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer)):
+    run, site = _load_run(credentials)
+    existing = _run_shifts(run, site)
+    if request.proposal_id and any(s.id == request.proposal_id for s in existing):
+        return {"approved": True, "proposal_id": request.proposal_id}
+    rooms = {r.id: r for r in configured_rooms(site)}
+    if any(str(key) not in rooms for key in request.deadlines):
+        raise HTTPException(422, "Select flexible rooms from this site.")
+    now = parse_timestamp(run["virtual_ts"])
+    bill = _bill_for_run(run, site, planning=True)
+    cutoff = bill["as_of"]
+    month_start, month_end = month_bounds(cutoff)
+    tariff = Tariff(**(site.tariff or SavedTariff()).model_dump())
+    before = round(bill["month_end"]["cost_inr"] * 100)
+    adjustment = bill["forecast_adjustment_paise"]
+    fixed = before - round(adjustment)
+    def cost(saving):
+        return fixed + round(adjustment - saving)
+
+    blocked = _reserved_supply(run, site)
+    def alternatives():
+        for key, deadline in sorted(request.deadlines.items()):
+            room = rooms[str(key)]
+            loads = [_event_load(e) for e in run["events"] if str(e["room_id"]) == room.id]
+            yield room_choices(room, site.sector, cutoff, deadline, month_end, tariff, existing,
+                               blocked + [(e.start_s, e.end_s) for e in loads])
+
+    choice = choose_plan(alternatives() if before > request.budget_paise else (), cost, request.budget_paise)
+    fingerprint = [run["id"], run["revision"], run["config"], cutoff, request.budget_paise,
+                   sorted((str(key), end) for key, end in request.deadlines.items()), [asdict(m) for m in choice.moves]]
+    proposal_id = hashlib.sha256(json.dumps(fingerprint, sort_keys=True).encode()).hexdigest()
+    moves, shifts = [], []
+    for index, m in enumerate(choice.moves):
+        room = rooms[m.room]
+        shift_id = proposal_id if not index else hashlib.sha256(f"{proposal_id}:{index}".encode()).hexdigest()
+        change = m.change()
+        shifts.append(_make_shift(run, site, room, change, shift_id))
+        moves.append({"room_id": room.id, "name": room.name, **change})
+    projected = before
+    if shifts:
+        priced = _bill_for_run(run, site, cutoff, extra_shifts=shifts)
+        projected = round(priced["month_end"]["cost_inr"] * 100)
+    if request.proposal_id:
+        if request.proposal_id != proposal_id or not shifts:
+            raise HTTPException(409, "The simulation or site changed. Find a fresh schedule before approving.")
+        save_approvals(credentials, run, [s.model_dump(mode="json") for s in shifts], month_start)
+        return {"approved": True, "proposal_id": proposal_id}
+    return {"proposal_id": proposal_id if shifts else None, "as_of": cutoff, "changes": moves,
+            "total_delay_minutes": sum(m.delay // 60 for m in choice.moves),
+            "total_approved_savings_inr": round(bill["before_approvals"]["cost_inr"] - projected / 100, 2),
+            "before_inr": before / 100, "projected_inr": projected / 100, "savings_inr": (before - projected) / 100,
+            "shortfall_inr": max(0, projected - request.budget_paise) / 100}
+
+
+
+@router.get("/supply-plan")
+def read_supply_plans(credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer)):
+    run, site = _load_run(credentials)
+    return {"virtual_ts": run["virtual_ts"], "allocations": [a.model_dump(mode="json") for a in _allocations(run, site)]}
+
+
+@router.post("/supply-plan")
+def site_supply_plan(request: SupplyRequest, credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer)):
+    run, site = _load_run(credentials)
+    if request.proposal_id and any(a.id == request.proposal_id for a in _allocations(run, site)):
+        return {"approved": True, "id": request.proposal_id}
+    now = int(parse_timestamp(run["virtual_ts"]).timestamp())
+    end = request.start + request.duration_min * 60
+    if not now < request.start <= now + 86400:
+        raise HTTPException(409, "Choose a future five-minute start within the next simulation day.")
+    horizon_end = end + max((f.max_delay_min * 60 for f in request.flexible.values()), default=0)
+    if any(request.start < right and horizon_end > left for left, right in _reserved_supply(run, site)):
+        raise HTTPException(409, "An approved capacity plan already covers part of this window.")
+    try:
+        plan = plan_supply(site, request, _run_shifts(run, site), tuple(_event_load(e) for e in run["events"]))
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    if not plan["feasible"]:
+        if request.proposal_id:
+            raise HTTPException(409, "The reviewed allocation is no longer feasible.")
+        return plan
+    inputs = request.model_dump(mode="json", exclude={"proposal_id"})
+    for rule in inputs["flexible"].values():
+        rule["destinations"].sort()
+    identity = [run["id"], run["revision"], run["config"], inputs, plan["schedule"], plan["proposed"]]
+    plan_id = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+    if not request.proposal_id:
+        return {**plan, "proposal_id": plan_id}
+    if request.proposal_id != plan_id:
+        raise HTTPException(409, "The site or run changed. Review a fresh allocation.")
+    rooms = {r.id: r for r in configured_rooms(site)}
+    shifts = []
+    for move in plan["schedule"]:
+        source, dest = rooms[move["source"]], rooms[move["destination"]]
+        if source == dest and not move["delay"]:
+            continue
+        start, finish = move["start"], move["end"]
+        profile = room_calendar_profile(site.sector, source, hour_start(now))
+        scales = []
+        for hour in range(hour_start(start), hour_start(finish - 1) + HOUR, HOUR):
+            raw = sum(sum(room_load_components(site.sector, source, t // INTERVAL_SECONDS))
+                      for t in range(hour, hour + HOUR, INTERVAL_SECONDS))
+            scales.append(profile[calendar_slot(hour)] * (HOUR // INTERVAL_SECONDS) / raw if raw else 0)
+        shift_id = hashlib.sha256(f"{plan_id}:{source.id}:{start}".encode()).hexdigest()
+        shift = ApprovedShift(id=shift_id, run_id=run["id"], room_id=source.id, name=source.name,
+                              destination_id=dest.id if dest != source else None,
+                              destination_name=dest.name if dest != source else None, start=start, end=finish,
+                              delay=move["delay"], active_kw=dest.active_kw, sector=site.sector, scales=scales)
+        shifts.append(shift.model_dump(mode="json"))
+    allocation = dict(id=plan_id, run_id=run["id"], start=request.start, end=end, capacity_kw=request.capacity_kw,
+                      peak_kw=plan["proposed"]["peak_kw"], work_minutes=plan["work_minutes"],
+                      original_peak_kw=plan["baseline"]["peak_kw"], original_cost_inr=plan["baseline"]["cost_inr"],
+                      proposed_cost_inr=plan["proposed"]["cost_inr"],
+                      moves=[dict(source_name=rooms[m["source"]].name, destination_name=rooms[m["destination"]].name,
+                                  start=m["start"], end=m["end"], delay=m["delay"], people=m["people"])
+                             for m in plan["schedule"]])
+    # Forecast scaling may take time on a cold simulation. Check the clock again
+    # before persisting, particularly when the run is advancing at 1,440x.
+    latest, latest_site = _load_run(credentials)
+    if any(a.id == plan_id for a in _allocations(latest, latest_site)):
+        return {"approved": True, "id": plan_id, "allocation": allocation}
+    if (latest["id"] != run["id"] or latest["revision"] != run["revision"] or latest["config"] != run["config"]
+            or parse_timestamp(latest["virtual_ts"]).timestamp() >= request.start):
+        raise HTTPException(409, "The simulation advanced or the site changed. Review a fresh allocation.")
+    save_approvals(credentials, run, shifts, month_bounds(now)[0], allocation)
+    return {"approved": True, "id": plan_id, "allocation": allocation}
+
+
 @router.get("/replays")
 def read_account_replays(alert: Optional[UUID] = None,
                          credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer)):
@@ -230,7 +734,7 @@ def read_account_replays(alert: Optional[UUID] = None,
 
 @router.patch("")
 def change_account_run(change: RunChange, credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer)):
-    if change.action == "after_hours_load":
+    if change.action in ("after_hours_load", "efficiency_drift"):
         return _view(*_schedule(credentials, change))
     if change.action == "apply_correction":
         return _apply_correction(credentials, change)

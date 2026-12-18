@@ -46,8 +46,6 @@ function ReplayList({ comparisonId, accessToken }: { comparisonId?: string; acce
           <p>Compare the original run with an approved simulated correction.</p>
         </div>
         <div className="twin-orbit">
-          <Link className="button button-primary" href="/workspace/optimization?view=rationing">Power rationing</Link>
-          <Link className="button" href="/workspace/optimization?view=budget">Reverse budgeting</Link>
           <Link className="button" href={`/workspace/investigations?scope=${scope}`}>View investigations</Link>
           {accessToken && <Link href="/workspace/optimization?scope=demo">Campus demo replays</Link>}
         </div>
@@ -63,8 +61,8 @@ function ReplayList({ comparisonId, accessToken }: { comparisonId?: string; acce
       {selected && (
         <section>
           <div className="page-heading">
-            <h2>{selected.room_name} after-hours load</h2>
-            {!accessToken && <Link className="button button-primary" href={{ pathname: "/workspace/twin", query: { comparison: selected.id } }}>View in 3D Digital Twin</Link>}
+            <h2>{selected.room_name} · {selected.kind === "rising_demand" ? "Rising operating demand" : "After-hours load"}</h2>
+            <Link className="button button-primary" href={{ pathname: "/workspace/twin", query: { scope, comparison: selected.id } }}>View in 3D Digital Twin</Link>
           </div>
           <p>{dateTime.format(new Date(selected.starts_at))} to {time.format(new Date(selected.ends_at))} IST</p>
           {comparisons && comparisons.length > 1 && (
@@ -80,7 +78,7 @@ function ReplayList({ comparisonId, accessToken }: { comparisonId?: string; acce
           </div>
           <p className="comparison-result">Simulated reduction of <strong>{decimal.format(selected.avoided_kwh)} kWh</strong> and <strong>₹{decimal.format(selected.avoided_inr)}</strong>{selected.rate_inr_per_kwh !== undefined && <> at ₹{decimal.format(selected.rate_inr_per_kwh)}/kWh</>}.</p>
           {selected.tariff && <p>Priced using the site tariff saved with this replay. The table shows the rate applied to each interval.</p>}
-          <p>Both use the same room, timestamps, and simulated conditions. The corrected replay switches off the injected load and preserves the {decimal.format(selected.standby_kw)} kW standby model. The alert threshold is {decimal.format(selected.threshold_kw)} kW. The original run is preserved.</p>
+          <p>Both use the same room, timestamps, and simulated conditions. The corrected replay switches off the injected load and preserves normal scheduled demand and the {decimal.format(selected.standby_kw)} kW standby model. The alert threshold is {decimal.format(selected.threshold_kw)} kW. The original run is preserved.</p>
           <table>
             <caption>Matched meter intervals</caption>
             <thead><tr><th scope="col">Interval start (IST)</th><th scope="col">Original (kW)</th><th scope="col">Corrected (kW)</th>{selected.tariff && <th scope="col">Applied rate (₹/kWh)</th>}</tr></thead>

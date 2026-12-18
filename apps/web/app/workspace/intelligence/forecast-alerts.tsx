@@ -14,7 +14,7 @@ export default function ForecastAlerts({ forecast, fromLab = false }: { forecast
         <li key={alert.id}>
           <strong>Predicted demand limit breach</strong>
           <p>{time.format(new Date(alert.starts_at))} to {time.format(new Date(alert.ends_at))} IST · Up to {number.format(alert.peak_kw)} kW vs. {number.format(forecast.limit_kw)} kW limit.</p>
-          {fromLab && <Link href="/workspace/intelligence#predicted-alerts">View forecast</Link>}
+          {fromLab && <Link href="/workspace/intelligence?scope=campus-report#predicted-alerts">View forecast</Link>}
         </li>
       ))}
     </ul>

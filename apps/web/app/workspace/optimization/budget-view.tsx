@@ -87,7 +87,7 @@ export default function BudgetView({ asOf }: { asOf?: string }) {
       <div className="page-heading">
         <div><h1>Reverse budgeting</h1><p>Set a monthly electricity budget and see which campus schedule changes can meet it.</p></div>
         <div className="twin-orbit">
-          <Link className="button" href="/workspace/optimization?view=rationing">Power rationing</Link>
+          <Link className="button" href="/workspace/optimization?view=rationing&scope=demo">Power rationing</Link>
           <Link className="button" href={{ pathname: "/workspace/billing", query: { scope: "demo", ...(result ? { as_of: result.as_of } : snapshot ? { as_of: snapshot } : {}) } }}>View Billing</Link>
           <Link className="button" href="/workspace/optimization">Corrective replays</Link>
         </div>

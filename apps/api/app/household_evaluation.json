@@ -1,0 +1,25 @@
+{
+  "dataset": "UCI Individual Household Electric Power Consumption",
+  "doi": "10.24432/C58K54",
+  "train": "1–14 January 2007",
+  "test": "15–21 January 2007",
+  "training_samples": 4029,
+  "test_samples": 2016,
+  "circuits": [
+    {
+      "name": "Kitchen",
+      "mae_kw": 0.13888348513608612,
+      "calendar_mae_kw": 0.13889285714285726
+    },
+    {
+      "name": "Laundry",
+      "mae_kw": 0.12593335554649276,
+      "calendar_mae_kw": 0.12592857142857203
+    },
+    {
+      "name": "Water heating and air conditioning",
+      "mae_kw": 0.2715496076062416,
+      "calendar_mae_kw": 0.3631636904761879
+    }
+  ]
+}

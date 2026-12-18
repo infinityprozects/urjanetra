@@ -53,7 +53,45 @@ class SavedTariff(BaseModel):
         return self
 
 
+class Footprint(BaseModel):
+    floor: int = Field(ge=1, le=99, strict=True)
+    x: int = Field(ge=0, le=200, strict=True)
+    z: int = Field(ge=0, le=200, strict=True)
+    width: int = Field(ge=1, le=100, strict=True)
+    depth: int = Field(ge=1, le=100, strict=True)
+
+    polygon: Optional[list[tuple[float,float]]] = Field(default=None,min_length=3,max_length=64)
+
+    def shape(self):
+        from shapely.geometry import Polygon, box
+        if self.polygon is None:
+            return box(self.x,self.z,self.x+self.width,self.z+self.depth)
+        return Polygon([(self.x+x*self.width,self.z+z*self.depth) for x,z in self.polygon])
+
+    @model_validator(mode="after")
+    def valid_outline(self):
+        if self.polygon is not None:
+            from math import isfinite
+            if any(not isfinite(t) or not 0 <= t <= 1 for p in self.polygon for t in p):
+                raise ValueError("Room vertices must lie within the room bounds.")
+            x,z = zip(*self.polygon)
+            if (min(x),min(z),max(x),max(z)) != (0,0,1,1) or len(set(self.polygon))!=len(self.polygon):
+                raise ValueError("Room vertices must be distinct and match the bounding box.")
+            shape = self.shape()
+            if not shape.is_valid or shape.area < .01:
+                raise ValueError("Room outlines must enclose an area without crossing themselves.")
+        return self
+
+    def overlaps(self, other):
+        if self.polygon or other.polygon:
+            return self.floor == other.floor and self.shape().intersection(other.shape()).area > 1e-8
+        return (self.floor == other.floor and self.x < other.x + other.width
+                and other.x < self.x + self.width and self.z < other.z + other.depth
+                and other.z < self.z + self.depth)
+
+
 class SiteRoom(BaseModel):
+    footprint: Optional[Footprint] = None
     id: UUID
     name: Label
     schedule_from: Optional[Label] = None
@@ -78,7 +116,58 @@ def _custom_windows(values):
     return tuple((start / 60, end / 60) for start, end in minutes)
 
 
+class ApprovedShift(BaseModel):
+    id: str = Field(pattern="^[0-9a-f]{64}$")
+    run_id: UUID
+    room_id: UUID
+    name: Label
+    start: int = Field(ge=0)
+    end: int
+    destination_id: Optional[UUID] = None
+    destination_name: Optional[Label] = None
+    delay: int = Field(ge=0, le=21600)
+    active_kw: float = Field(ge=0, le=16000, allow_inf_nan=False)
+    sector: Sector
+    scales: list[float] = Field(min_length=1, max_length=25)
+
+    @model_validator(mode="after")
+    def validate_interval(self):
+        from math import isfinite
+        if self.delay == 0 and self.destination_id in (None, self.room_id):
+            raise ValueError("Select a new room or a later start.")
+        if (not 0 < self.end - self.start <= 86400 or any(s % 300 for s in (self.start, self.end, self.delay))
+                or len(self.scales) != (self.end - 1 + 19800) // 3600 - (self.start + 19800) // 3600 + 1
+                or any(not isfinite(s) or s < 0 for s in self.scales)):
+            raise ValueError("Invalid approved operating window.")
+        return self
+
+
+class AllocationMove(BaseModel):
+    source_name: Label
+    destination_name: Label
+    start: int
+    end: int
+    delay: int
+    people: int
+
+
+class SupplyAllocation(BaseModel):
+    id: str = Field(pattern="^[0-9a-f]{64}$")
+    run_id: UUID
+    start: int
+    end: int
+    capacity_kw: float
+    peak_kw: float
+    work_minutes: int
+    original_peak_kw: Optional[float] = None
+    original_cost_inr: Optional[float] = None
+    proposed_cost_inr: Optional[float] = None
+    moves: list[AllocationMove] = Field(default_factory=list)
+
+
 class Site(BaseModel):
+    supply_allocations: list[SupplyAllocation] = Field(default_factory=list)
+    approved_shifts: list[ApprovedShift] = Field(default_factory=list)
     name: Label
     location: Label
     sector: Sector
@@ -89,6 +178,11 @@ class Site(BaseModel):
     def validate_rooms(self):
         if len({room.id for room in self.rooms}) != len(self.rooms):
             raise ValueError("Room IDs must be unique.")
+        for index, room in enumerate(self.rooms):
+            if room.footprint:
+                for other in self.rooms[:index]:
+                    if other.footprint and room.footprint.overlaps(other.footprint):
+                        raise ValueError(f"{room.name} overlaps {other.name} on floor {room.footprint.floor}.")
         schedules = {room.id: room.windows for room in PRESETS[self.sector][1]}
         for room in self.rooms:
             if room.operating_windows is not None:
@@ -138,8 +232,15 @@ def configured_rooms(site: Site) -> tuple[Room, ...]:
     )
 
 
-def read_site(site: Site, now: datetime, events: tuple = ()) -> dict:
-    return {**snapshot(site.sector, now, events, site=(site.name, configured_rooms(site))), "location": site.location}
+def read_site(site: Site, now: datetime, events: tuple = (), shifts=()) -> dict:
+    result = snapshot(site.sector, now, events, site=(site.name, configured_rooms(site)), shifts=shifts)
+    inventory = {str(room.id): room for room in site.rooms}
+    for reading in result["rooms"]:
+        room = inventory[reading["id"]]
+        reading["equipment"] = [unit.model_dump() for unit in room.equipment]
+        if room.footprint:
+            reading["footprint"] = room.footprint.model_dump(exclude_none=True)
+    return {**result, "location": site.location}
 
 
 @router.post("/snapshot")

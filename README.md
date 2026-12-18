@@ -38,6 +38,14 @@ Apply the [signed-in site alerts migration](supabase/migrations/20261218000800_a
 
 Apply the [signed-in corrective replay migration](supabase/migrations/20261218000900_account_site_replays.sql) before deploying the replay feature. In a site investigation, open **Preview corrective action**, confirm the simulated load can be switched off, and select **Apply in simulation**. Optimization shows both runs over the same observed window with simulated kWh and cost savings. The replay saves the site's tariff at approval, including any reduced rate applied to individual intervals.
 
+Apply the [casework permission migration](supabase/migrations/20261218001000_account_casework.sql) when deploying signed-in Investigations. In Lab, select a room with active equipment and choose **Simulate rising demand**. After six completed scheduled intervals, follow the incident from Overview, review its evidence, assign a technician, and save the matched replay. The site operator can record the technician’s reported findings, verify the simulated result, record an inconclusive outcome, or reopen the case. The queue includes active and closed cases and links earlier occurrences in the same room.
+
+### Validate virtual submetering
+
+Energy Intelligence opens the saved site or the isolated campus run. Select the whole site or a room to compare completed meter intervals, inspect estimated equipment demand and its residual, review operating fingerprints, and check forecast and model errors. The 7- and 30-day projections repeat learned operating patterns and include dated schedule approvals.
+
+To reproduce the measured benchmark, download the [UCI Individual Household Electric Power Consumption archive](https://doi.org/10.24432/C58K54) (Georges Hebrail and Alice Berard, CC BY 4.0). From `apps/api`, run `python evaluate_household.py PATH_TO_ZIP`. The script evaluates the same aggregate estimator against three measured circuits. It uses complete five-minute bins and requires a preceding contiguous reading. Training uses 1–14 January 2007 and testing uses 15–21 January. The page reads the bundled metrics offline. These measurements characterize one household; configured-site evaluations use synthetic meter history.
+
 ### Enable Simulation Lab
 
 1. Apply the migrations in order using the SQL editor or your normal migration workflow. Ensure the Data API is enabled for the `public` schema. [Demo runs](supabase/migrations/20261218000100_demo_runs.sql), [demo events](supabase/migrations/20261218000200_demo_run_events.sql), [demo corrections](supabase/migrations/20261218000300_demo_corrections.sql), [supply cuts](supabase/migrations/20261218000400_demo_supply_cuts.sql), [corrective tasks](supabase/migrations/20261218000500_demo_corrective_tasks.sql).

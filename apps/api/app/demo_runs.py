@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request as
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, model_validator
 
+from .room_forecast import room_forecast
 from .alerts import after_hours_alerts
 from .billing import Tariff, bill_inputs, month_bounds
 from .bill_review import MAX_BYTES, BillFields, parse_bill_in_worker, reconcile_bill
@@ -268,6 +269,14 @@ def read_demo_run(x_demo_session: str = Header(pattern=r"^[0-9a-f]{64}$"), compa
     return view
 
 
+@router.get("/room-forecast")
+def demo_room_forecast(x_demo_session: str = Header(pattern=r"^[0-9a-f]{64}$")):
+    row = _read(_session_filters(x_demo_session))
+    now = _clock(row).virtual_time(datetime.now(timezone.utc))
+    name, rooms = PRESETS[row["sector"]]
+    return room_forecast(name, row["sector"], rooms, now)
+
+
 @router.get("/forecast")
 def read_demo_forecast(
     x_demo_session: str = Header(pattern=r"^[0-9a-f]{64}$"),
@@ -294,6 +303,25 @@ def read_demo_forecast(
         "history_cutoff_ts": datetime.fromtimestamp(cutoff, timezone.utc).isoformat(),
         "alerts": predicted_breaches(forecast["hours"], limit_kw),
     }
+
+
+@router.get("/intelligence")
+def read_demo_intelligence(x_demo_session: str = Header(pattern=r"^[0-9a-f]{64}$"), room_id: str = Query("", max_length=80)):
+    from .site_setup import Equipment, presets
+    from .site_intelligence import analyze
+    row = _read(_session_filters(x_demo_session))
+    now = _clock(row).virtual_time(datetime.now(timezone.utc))
+    sector = row["sector"]
+    name, all_rooms = PRESETS[sector]
+    rooms = tuple(r for r in all_rooms if not room_id or r.id == room_id)
+    if not rooms:
+        raise HTTPException(404, "Choose a room from this demo.")
+    inventory = {r["schedule_from"]: (r["name"], [Equipment.model_validate(e) for e in r["equipment"]])
+                 for r in presets()[sector]["rooms"]}
+    events = _store("GET", {"run_id": f'eq.{row["id"]}', "created_revision": f'lte.{row["revision"]}',
+                    "ends_at": f"gt.{(now - timedelta(hours=49)).isoformat()}", "starts_at": f"lt.{now.isoformat()}",
+                    "select": "room_id,starts_at,ends_at,extra_kw"}, resource="demo_run_events")
+    return analyze(name, sector, inventory, rooms, now, tuple(_load_event(e) for e in events), ())
 
 
 @router.get("/submetering")
@@ -342,6 +370,23 @@ def _demo_tariff(
     ):
         raise HTTPException(422, "Use distinct quarter-hour tariff boundaries and a reduced rate no higher than the regular rate.")
     return Tariff(regular_paise, reduced_paise, reduced_start_min, reduced_end_min, reduced_enabled)
+
+
+@router.get("/history")
+def demo_history(x_demo_session: str = Header(pattern=r"^[0-9a-f]{64}$"), start: Optional[int] = None,
+                 end: Optional[int] = None, tariff: Tariff = Depends(_demo_tariff)):
+    from .twin_history import history_window, preset_history
+    row = _read(_session_filters(x_demo_session))
+    now = _clock(row).virtual_time(datetime.now(timezone.utc))
+    try:
+        bounds = history_window(now.timestamp(), start, end)
+    except ValueError as err:
+        raise HTTPException(422, str(err)) from err
+    events = _store("GET", {"run_id": f'eq.{row["id"]}', "created_revision": f'lte.{row["revision"]}',
+                    "ends_at": f"gt.{datetime.fromtimestamp(bounds[2], timezone.utc).isoformat()}",
+                    "starts_at": f"lt.{datetime.fromtimestamp(bounds[3], timezone.utc).isoformat()}",
+                    "select": "room_id,starts_at,ends_at,extra_kw"}, resource="demo_run_events")
+    return preset_history(row["sector"], bounds, tuple(_load_event(e) for e in events), tariff)
 
 
 def _monthly_inputs(row, tariff: Tariff, as_of: Optional[int]):

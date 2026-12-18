@@ -6,7 +6,9 @@ export const sectors = {
 };
 export type Sector = keyof typeof sectors;
 export type Equipment = { name: string; standby_kw: number; additional_kw: number };
-export type SiteRoom = { id: string; name: string; schedule_from: string | null; operating_windows?: [string, string][] | null; equipment: Equipment[] };
+export type Footprint = { polygon?: [number,number][]; floor: number; x: number; z: number; width: number; depth: number };
+export type PlacedRoom = { id: string; name: string; footprint: Footprint };
+export type SiteRoom = { footprint?: Footprint; id: string; name: string; schedule_from: string | null; operating_windows?: [string, string][] | null; equipment: Equipment[] };
 export type SiteTariff = { regular_paise: number; reduced_paise: number; reduced_start_min: number; reduced_end_min: number; reduced_enabled: boolean };
 export type Site = { name: string; location: string; sector: Sector; rooms: SiteRoom[]; tariff?: SiteTariff };
 export const defaultSiteTariff: SiteTariff = {

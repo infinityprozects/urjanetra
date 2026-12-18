@@ -1,11 +1,12 @@
 export type DemoAlert = {
   id: string;
+  kind?: "after_hours" | "rising_demand";
   room_name: string;
   detected_ts: string;
   observed_avg_kw: number;
   threshold_kw: number;
   duration_min: number;
-  readings: { start_ts: string; duration_s: number; power_kw: number; standby_kw: number; scheduled: boolean }[];
+  readings: { start_ts: string; duration_s: number; power_kw: number; standby_kw: number; expected_kw?: number; scheduled: boolean }[];
   investigation: {
     causes: { title: string; evidence: string; check: string }[];
     preview: {

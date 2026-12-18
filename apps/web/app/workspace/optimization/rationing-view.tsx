@@ -12,8 +12,8 @@ export default function RationingView({ cutId }: { cutId?: string }) {
         <div><h1>Power rationing</h1><p>Protect campus standby loads and schedule activities within the available power.</p></div>
         <div className="twin-orbit">
           <Link className="button" href="/workspace/lab?scope=demo">Configure in Lab</Link>
-          <Link className="button" href="/workspace/optimization?view=budget">Reverse budgeting</Link>
-          <Link className="button" href="/workspace/optimization">Corrective replays</Link>
+          <Link className="button" href="/workspace/optimization?view=budget&scope=demo">Reverse budgeting</Link>
+          <Link className="button" href="/workspace/optimization?scope=demo">Corrective replays</Link>
         </div>
       </div>
       {error && <p role="alert">{error} <button onClick={retry}>Retry</button></p>}

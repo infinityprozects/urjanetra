@@ -47,7 +47,7 @@ def _estimate(examples, total_kw: float, previous_kw: float, tick: int) -> tuple
         abs(item[0] - total_kw) + 0.35 * abs(item[1] - previous_kw)
     )[:5]
     typical_loads = tuple(median(example[2][index] for example in neighbors)
-                          for index in range(len(GROUPS)))
+                          for index in range(len(neighbors[0][2])))
     expected = sum(typical_loads)
     scale = min(1.0, total_kw / expected) if expected else 0.0
     loads = tuple(load * scale for load in typical_loads)

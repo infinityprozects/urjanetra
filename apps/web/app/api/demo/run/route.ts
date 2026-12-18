@@ -1,4 +1,5 @@
 import { simulationUrl } from "../../simulation-url";
+import { readUpload } from "../../bounded-upload";
 import { randomBytes } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -6,33 +7,7 @@ const cookieName = "urja_demo_session";
 const noCache = { "Cache-Control": "private, no-store" };
 const maxBillBytes = 5 * 1024 * 1024;
 
-async function readBill(request: NextRequest) {
-  const reader = request.body?.getReader();
-  if (!reader) return new ArrayBuffer(0);
-  const chunks: Uint8Array[] = [];
-  let length = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      length += value.byteLength;
-      if (length > maxBillBytes) {
-        await reader.cancel();
-        return null;
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  const result = new Uint8Array(length);
-  let offset = 0;
-  for (const chunk of chunks) {
-    result.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return result.buffer;
-}
+
 
 async function proxy(request: NextRequest) {
   const method = request.method;
@@ -63,6 +38,16 @@ async function proxy(request: NextRequest) {
       const limit = query.get("limit_kw");
       if (limit !== null) url.searchParams.set("limit_kw", limit);
     }
+    if (method === "GET" && view === "intelligence") {
+      url.pathname = "/v1/demo/run/intelligence";
+      url.search = "";
+      const room = query.get("room_id");
+      if (room) url.searchParams.set("room_id", room);
+    }
+    if (method === "GET" && view === "room-forecast") {
+      url.pathname = "/v1/demo/run/room-forecast";
+      url.search = "";
+    }
     if (method === "GET" && query.get("view") === "submetering") {
       url.pathname = "/v1/demo/run/submetering";
       url.search = "";
@@ -73,10 +58,10 @@ async function proxy(request: NextRequest) {
       const cutId = query.get("cut");
       if (cutId) url.searchParams.set("cut_id", cutId);
     }
-    if (method === "GET" && (view === "budget" || view === "billing")) {
+    if (method === "GET" && (view === "budget" || view === "billing" || view === "history")) {
       url.pathname = `/v1/demo/run/${view}`;
       url.search = "";
-      for (const key of ["budget_paise", "as_of", "regular_paise", "reduced_paise", "reduced_start_min", "reduced_end_min", "reduced_enabled"]) {
+      for (const key of ["start", "end", "budget_paise", "as_of", "regular_paise", "reduced_paise", "reduced_start_min", "reduced_end_min", "reduced_enabled"]) {
         const value = query.get(key);
         if (value !== null) url.searchParams.set(key, value);
       }
@@ -92,7 +77,7 @@ async function proxy(request: NextRequest) {
       url.search = "";
     }
     if (extracting) {
-      const upload = await readBill(request);
+      const upload = await readUpload(request,maxBillBytes);
       if (upload === null) {
         return NextResponse.json({ message: "Upload a bill up to 5 MB." }, { status: 413, headers: noCache });
       }
@@ -103,7 +88,7 @@ async function proxy(request: NextRequest) {
       headers: { "X-Demo-Session": token, "Content-Type": extracting ? "application/octet-stream" : "application/json" },
       body,
       cache: "no-store",
-      signal: AbortSignal.timeout(extracting ? 36000 : 14000),
+      signal: AbortSignal.timeout(view === "intelligence" ? 60000 : extracting ? 36000 : 14000),
     });
     const payload = await upstream.json();
     response = NextResponse.json(

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { SiteTariff } from "../setup/site-config";
+import type { PlacedRoom, SiteTariff } from "../setup/site-config";
 
 export type Metrics = {
   energy_kwh: number;
@@ -11,10 +11,13 @@ export type Metrics = {
 };
 
 export type Comparison = {
+  kind?: "rising_demand" | "after_hours";
   id: string;
   alert_id: string;
   original_run_id: string;
   room_name: string;
+  room_id?: string;
+  floor_rooms?: PlacedRoom[];
   starts_at: string;
   ends_at: string;
   threshold_kw: number;

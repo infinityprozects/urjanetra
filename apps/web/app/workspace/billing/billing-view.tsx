@@ -19,6 +19,8 @@ type Bill = {
   forecast_meter: Charge;
   planned_activities: Charge;
   month_end: Charge;
+  before_approvals?: Charge;
+  schedule_savings_inr?: number;
 };
 
 const money = new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -75,10 +77,10 @@ function TariffForm({ tariff, onSave, saving }: { tariff: DemoTariff; onSave: (t
 }
 
 export default function BillingView({ asOf, demo }: { asOf?: string; demo?: boolean }) {
-  const { client, userId, site, error, pending } = useBillingSite();
+  const { client, userId, token, site, error, pending } = useBillingSite();
   if (demo || (!userId && !pending)) return <BillEstimate asOf={asOf} />;
-  if (site && client && userId) {
-    return <BillEstimate key={userId} asOf={asOf} savedSite={site}
+  if (site && client && userId && token) {
+    return <BillEstimate key={userId} token={token} asOf={asOf} savedSite={site}
       onSaveSite={(next, current) => writeAccountSite(client, userId, next, current)} />;
   }
   return (
@@ -92,7 +94,8 @@ export default function BillingView({ asOf, demo }: { asOf?: string; demo?: bool
   );
 }
 
-function BillEstimate({ asOf, savedSite, onSaveSite }: {
+function BillEstimate({ asOf, savedSite, onSaveSite, token }: {
+  token?: string;
   asOf?: string; savedSite?: Site; onSaveSite?: (next: Site, current: Site) => Promise<void>;
 }) {
   const { tariff: demoTariff, update } = useDemoTariff();
@@ -112,8 +115,8 @@ function BillEstimate({ asOf, savedSite, onSaveSite }: {
     const controller = new AbortController();
     async function load() {
       try {
-        if (site) {
-          const body = await fetchSiteBill(site, snapshot, undefined, controller.signal);
+        if (site && token) {
+          const body = await fetchSiteBill(token, snapshot, undefined, controller.signal);
           if (!controller.signal.aborted) setResponse({ query, bill: body });
           return;
         }
@@ -129,7 +132,7 @@ function BillEstimate({ asOf, savedSite, onSaveSite }: {
     }
     void load();
     return () => controller.abort();
-  }, [query, attempt, site, snapshot]);
+  }, [query, attempt, site, snapshot, token]);
 
   async function saveTariff(next: DemoTariff) {
     if (!site || !onSaveSite) { update(next); return; }
@@ -155,6 +158,7 @@ function BillEstimate({ asOf, savedSite, onSaveSite }: {
     `Simulated month,${bill.month}`,
     `Readings through UTC,${bill.as_of_ts}`,
     "Component,Energy (kWh),Cost (INR)",
+    ...(bill.before_approvals ? [`Before approved shifts (INR),${bill.before_approvals.cost_inr.toFixed(2)}`, `Approved shift savings (INR),${bill.schedule_savings_inr?.toFixed(2)}`] : []),
     ...rows.map(([label, charge]) => `${label},${charge.kwh.toFixed(3)},${charge.cost_inr.toFixed(2)}`),
   ].join("\n") : "";
 
@@ -178,6 +182,7 @@ function BillEstimate({ asOf, savedSite, onSaveSite }: {
               <div><dt>Month-to-date cost</dt><dd>₹{money.format(bill.month_to_date.cost_inr)}</dd></div>
               <div><dt>Projected month-end cost</dt><dd>₹{money.format(bill.month_end.cost_inr)}</dd></div>
             </dl>
+            {bill.before_approvals && <p>Before approved shifts: ₹{money.format(bill.before_approvals.cost_inr)} · Projected savings from approved shifts: ₹{money.format(bill.schedule_savings_inr ?? 0)}</p>}
             <table>
               <caption>Monthly bill estimate</caption>
               <thead><tr><th scope="col">Component</th><th scope="col">Energy (kWh)</th><th scope="col">Estimated cost</th></tr></thead>
@@ -185,7 +190,7 @@ function BillEstimate({ asOf, savedSite, onSaveSite }: {
                 <tr key={label}><th scope="row">{label}</th><td>{energy.format(charge.kwh)}</td><td>₹{money.format(charge.cost_inr)}</td></tr>
               ))}</tbody>
             </table>
-            <p>{site ? "Month-to-date readings are reconstructed from the current saved equipment and operating hours. The remaining estimate uses matching five-minute weekday and weekend profiles." : `The projection adds three planned activities on ${bill.workdays} remaining weekdays.`} The tariff applies to the entire simulated month. Estimates exclude taxes and other utility charges.</p>
+            <p>{site ? "Completed intervals follow the site simulation clock, including room events and approved shifts. Future intervals use the room forecast model and the approved operating windows." : `The projection adds three planned activities on ${bill.workdays} remaining weekdays.`} The tariff applies to the entire simulated month. Estimates exclude taxes and other utility charges.</p>
             <a className="button" href={`data:text/csv;charset=utf-8,${encodeURIComponent(csv)}`} download={`urja-netra-bill-${bill.month.slice(0, 7)}.csv`}>Export bill summary (CSV)</a>
           </>
         )}

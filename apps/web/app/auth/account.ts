@@ -46,17 +46,21 @@ export async function readAccountSite(client: SupabaseClient, userId: string, si
   if (signal) request.abortSignal(signal);
   const { data, error } = await request.maybeSingle();
   if (error) throw new Error(error.message);
-  return (data?.config ?? null) as Site | null;
+  if (!data?.config) return null;
+  const { twin_history, technicians, ...site } = data.config;
+  return site as Site;
 }
 
 export async function writeAccountSite(client: SupabaseClient, userId: string, site: Site, previous?: Site) {
   if (previous) {
-    const { data, error } = await client.from("account_sites").update({ config: site })
-      .eq("owner_id", userId).eq("config", JSON.stringify(previous)).select("owner_id").maybeSingle();
-    if (error) throw new Error(error.message);
-    if (!data) throw new Error("Your site changed in another session. Reload before saving again.");
+    const { data } = await client.auth.getSession();
+    if (!data.session || data.session.user.id !== userId) throw new Error("Sign in again before changing the site.");
+    const response = await fetch("/api/site/run?view=config-edit", { method: "POST",
+      headers: { Authorization: `Bearer ${data.session.access_token}`, "Content-Type": "application/json" }, body: JSON.stringify({ previous, site }) });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.message ?? "Could not save the site.");
     return;
   }
-  const { error } = await client.from("account_sites").upsert({ owner_id: userId, config: site });
+  const { error } = await client.from("account_sites").insert({ owner_id: userId, config: site });
   if (error) throw new Error(error.message);
 }

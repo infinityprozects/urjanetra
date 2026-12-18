@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { useAccount } from "../../auth/account";
 import type { DemoAlert } from "../demo-alert";
 import type { Comparison } from "../use-comparisons";
+import { CaseQueue, CaseWorkflow, caseName, type CaseSummary, type Detail, type Workflow } from "./site-casework";
 import CorrectiveTask from "./corrective-task";
 
 const formatTime = new Intl.DateTimeFormat("en-IN", {
@@ -62,12 +63,12 @@ function Investigation({ alert, revision, comparisonId, comparisonsReady, access
 
   return (
     <section aria-labelledby="investigation-title">
-      <h2 id="investigation-title">After-hours demand in {alert.room_name}</h2>
-      <p>Detected {formatTime.format(new Date(alert.detected_ts))} IST after {alert.duration_min} minutes above {formatNumber.format(alert.threshold_kw)} kW.</p>
+      <h2 id="investigation-title">{caseName(alert.kind)} in {alert.room_name}</h2>
+      <p>Detected {formatTime.format(new Date(alert.detected_ts))} IST. {alert.kind === "rising_demand" ? "Six consecutive scheduled readings show increasing excess relative to four previous matching weeks of simulated operation. The meter cannot identify the cause." : `Demand stayed above ${formatNumber.format(alert.threshold_kw)} kW for ${alert.duration_min} minutes.`}</p>
       <table>
         <caption>Supporting simulated meter readings</caption>
         <thead>
-          <tr><th scope="col">Interval start (IST)</th><th scope="col">Duration (min)</th><th scope="col">Room load (kW)</th><th scope="col">Expected standby (kW)</th><th scope="col">Schedule</th></tr>
+          <tr><th scope="col">Interval start (IST)</th><th scope="col">Duration (min)</th><th scope="col">Room load (kW)</th><th scope="col">{alert.kind === "rising_demand" ? "Matched reference" : "Expected standby"} (kW)</th><th scope="col">Schedule</th></tr>
         </thead>
         <tbody>
           {alert.readings.map((reading) => (
@@ -75,7 +76,7 @@ function Investigation({ alert, revision, comparisonId, comparisonsReady, access
               <th scope="row">{formatTime.format(new Date(reading.start_ts))}</th>
               <td>{reading.duration_s / 60}</td>
               <td>{formatNumber.format(reading.power_kw)}</td>
-              <td>{formatNumber.format(reading.standby_kw)}</td>
+              <td>{formatNumber.format(reading.expected_kw ?? reading.standby_kw)}</td>
               <td>{reading.scheduled ? "Scheduled use" : "No scheduled use"}</td>
             </tr>
           ))}
@@ -93,7 +94,7 @@ function Investigation({ alert, revision, comparisonId, comparisonsReady, access
       </ol>
       <details>
         <summary>Preview corrective action</summary>
-        {accessToken ? <p>The replay removes the injected load from the observed {alert.duration_min}-minute window and keeps the room’s simulated standby demand. Both sides use the same tariff for those intervals.</p> : <p>
+        {accessToken ? <p>The replay removes the injected load from the observed {alert.duration_min}-minute window and preserves the room’s normal scheduled and standby demand. Both sides use the same tariff for those intervals.</p> : <p>
           After confirming the room is empty, switch off equipment that can safely be turned off. This preview caps room demand at {formatNumber.format(preview.target_kw)} kW over the same {alert.duration_min}-minute window. It assumes enough discretionary load is available and essential equipment stays powered.
         </p>}
         <table>
@@ -114,7 +115,7 @@ function Investigation({ alert, revision, comparisonId, comparisonsReady, access
             <p>Apply saves a separate replay with the injected load switched off for this window. Your ongoing run keeps its original readings.</p>
             <label>
               <input type="checkbox" checked={confirmed} disabled={pending} onChange={(event) => setConfirmed(event.target.checked)} />{" "}
-              Confirm the room is unoccupied and the simulated load is safe to switch off.
+              {alert.kind === "rising_demand" ? "Confirm the simulated correction preserves the scheduled workload." : "Confirm the room is unoccupied and the simulated load is safe to switch off."}
             </label>
             <button type="button" disabled={!confirmed || pending || Boolean(accessToken && !replay?.tariff)} onClick={() => void applyCorrection()}>
               {pending ? "Applying…" : "Apply in simulation"}
@@ -137,14 +138,16 @@ export default function InvestigationView({ alertId, scope }: { alertId?: string
     return <main id="main-content"><h1>Investigations</h1><p><Link href="/auth">Sign in</Link> to open site investigations.</p></main>;
   }
   const siteSession = scope === "demo" ? null : session;
-  return <RunInvestigations key={siteSession?.user.id ?? "demo"} alertId={alertId} accessToken={siteSession?.access_token} />;
+  return <RunInvestigations key={`${siteSession?.user.id ?? "demo"}:${alertId ?? ""}`} alertId={alertId} accessToken={siteSession?.access_token} />;
 }
 
 function RunInvestigations({ alertId, accessToken }: { alertId?: string; accessToken?: string }) {
   const site = Boolean(accessToken);
   const [run, setRun] = useState<{
     revision: number;
-    alerts: DemoAlert[];
+    cases?: CaseSummary[];
+    selected?: Detail;
+    alerts?: DemoAlert[];
     comparisons?: { id: string; alert_id: string }[];
     comparisons_ready?: boolean;
     replay_preview?: Comparison;
@@ -158,7 +161,7 @@ function RunInvestigations({ alertId, accessToken }: { alertId?: string; accessT
     async function load() {
       try {
         const endpoint = accessToken
-          ? "/api/site/run" + (alertId ? `?alert=${encodeURIComponent(alertId)}` : "")
+          ? "/api/site/run?view=cases" + (alertId ? `&alert=${encodeURIComponent(alertId)}` : "")
           : "/api/demo/run?comparisons=1";
         const response = await fetch(endpoint, {
           cache: "no-store", signal: controller.signal,
@@ -183,8 +186,16 @@ function RunInvestigations({ alertId, accessToken }: { alertId?: string; accessT
     return () => controller.abort();
   }, [accessToken, alertId, retry]);
 
+  function acceptWorkflow(workflow: Workflow) {
+    setRun(current => {
+      if (!current?.selected) return current;
+      const selected = { ...current.selected, status: workflow.status, assignee: workflow.assignee, workflow };
+      return { ...current, selected, cases: current.cases?.map(c => c.id === selected.id ? { ...c, status: workflow.status, assignee: workflow.assignee } : c) };
+    });
+  }
+
   const alerts = run?.alerts;
-  const selected = alerts?.find((alert) => alert.id === alertId);
+  const selected = run?.selected ?? alerts?.find((alert) => alert.id === alertId);
   const comparisonId = run?.replay_saved ? run.replay_preview?.id : run?.comparisons?.find((item) => item.alert_id === alertId)?.id;
   return (
     <main id="main-content">
@@ -192,7 +203,9 @@ function RunInvestigations({ alertId, accessToken }: { alertId?: string; accessT
       {site && <p><Link href="/workspace">Open site Overview</Link> · <Link href="/workspace/investigations?scope=demo">Campus demo investigations</Link></p>}
       {error && <p role="alert">{error} <button onClick={() => { setError(""); setRetry((value) => value + 1); }}>Retry</button></p>}
       {run === undefined && !error && <p role="status">Loading recent meter alerts…</p>}
-      {run !== undefined && !selected && (
+      {site && run && !selected && <>{alertId && <p>This case is unavailable in your run.</p>}<CaseQueue cases={run.cases ?? []} /></>}
+      {site && run === null && <p><Link href="/setup">Set up a site</Link> to investigate its readings.</p>}
+      {!site && run !== undefined && !selected && (
         <>
           {alertId && <p>This alert is unavailable in the current run.</p>}
           {!alerts?.length ? <p>No recent alerts to investigate. <Link href={site ? "/workspace/lab" : "/workspace/lab?scope=demo"}>Schedule an after-hours load in the Lab.</Link></p> : (
@@ -203,6 +216,7 @@ function RunInvestigations({ alertId, accessToken }: { alertId?: string; accessT
         </>
       )}
       {run && selected && <Investigation key={selected.id} alert={selected} revision={run.revision} comparisonId={comparisonId} comparisonsReady={run.comparisons_ready} accessToken={accessToken} replay={run.replay_preview} reload={() => setRetry((value) => value + 1)} />}
+      {run?.selected && accessToken && <CaseWorkflow key={`${run.selected.id}:${run.selected.workflow.version}`} item={run.selected} updated={acceptWorkflow} token={accessToken} replaySaved={Boolean(run.replay_saved)} reload={() => { setError(""); setRetry(v => v + 1); }} />}
     </main>
   );
 }

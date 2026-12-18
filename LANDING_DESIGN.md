@@ -1,0 +1,33 @@
+# Urja Netra design directions
+
+Open `/concepts` on the local app to compare the four working pages. The existing homepage is still at `/`.
+
+## Which direction to choose
+
+| Direction | Audience and first action | Typography | Base, ink, accent |
+| --- | --- | --- | --- |
+| Field Notes · `/concepts/campus` | Campus operators and first-time judges. Follow an after-hours classroom reading into the Lab. | Georgia display and Arial body. Large publication headline, horizontal photo, caption and two investigative links. | Paper `#F5F1E8`, ink `#222A25`, brick `#913F2B` |
+| Floor Atlas · `/concepts/atlas` | A facilities team working across rooms. Inspect a campus meter and enter the live Twin. Recommended product direction. | Arial with tightly spaced display type and tabular meter values. Centered introduction, architectural model, adjacent room index. | Ice `#E9F1F5`, navy `#142E44`, cobalt `#234AC6` |
+| Energy Ledger · `/concepts/ledger` | Finance and operations. Adjust the energy shifted between rates, then open reverse budgeting. | Cambria or Georgia display, Arial body and tabular currency. The calculator has the strongest contrast after the headline. | Blush `#FAF4EF`, plum ink `#402038`, aubergine `#50253F` |
+| Shift Works · `/concepts/works` | Industrial operators. Compare original and relocated peak demand against a supply limit. | Bahnschrift with Arial Narrow/Arial fallbacks, Consolas for instruments. Motor photograph, large headline, capacity gauge with a fixed limit marker. | Charcoal `#191C1B`, warm white `#F7F3E8`, safety yellow `#F3CA43` |
+
+## Design choices for the full website
+
+- **Identity.** Choose one public identity after comparing the directions. Floor Atlas is the most representative of all four sectors. Carry its room names, plan geometry and unit formatting into the workspace. Field Notes works especially well for a guided judge walkthrough.
+- **Navigation.** Give first-time visitors one primary demo action plus Sign in. Keep the research and operating tools inside the workspace. In the app, group Overview and Twin under monitoring, Investigations and Intelligence under analysis, and Optimization and Billing under planning. Keep the current site and simulation clock visible. Collapse secondary destinations into a labeled menu on a phone.
+- **Typography.** Use one body family with regular, medium and bold weights. Start at 16px with 1.5 line height; keep explanation paragraphs near 50–65 characters per line. Use compact monospace for timestamps and tabular figures for values that change. Keep headings in sentence case except the industrial poster headline. Use the rupee symbol, Indian digit grouping, explicit IST, and consistent precision within a comparison.
+- **Palette.** Use one accent for the main action. Reserve amber for a limit requiring attention, red for a confirmed breach, and a distinct blue for a proposal. Always pair status colors with a word or symbol. A selected control needs both a visible focus state and a persistent selected state.
+- **Layout.** Give each screen a primary decision. The landing page should let someone enter a real workflow in one action. On the Twin put the maps and shared timeline before supporting totals; on Billing put the monthly estimate and change together; on Settings show one selected room’s fields at a time. Use whitespace and rules to group content; reserve boxed panels for distinct tools.
+- **Controls and feedback.** Prefer verbs that state the consequence: ‘Preview allocation’, ‘Approve schedule’, ‘Replay interval’. Preview before committing a change. Show pending, saved, stale and infeasible states beside the affected control. Preserve entered settings after a recoverable error. Aim for 44px touch targets when adapting these concepts to production.
+- **Data credibility.** Show unit, source and time beside every operational figure. Visually distinguish a meter reading, model prediction, approved schedule and illustrative example. In the prototypes, Atlas fetches a simulated meter snapshot, Ledger calculates from explicit example tariffs, and Works compares a recorded test. Keep those distinctions in the finished product.
+- **Images.** One subject per frame. Use architectural imagery to convey place and illustrations to explain geometry. Put labels, values, chart marks and controls in HTML so they remain selectable, accessible and current. Keep thumbnails local and compressed. Use actual product captures for documentation and evidence.
+- **Motion and accessibility.** Animate a changed reading or a capacity bar only when it helps the comparison. Respect reduced motion. Retain keyboard focus, semantic headings, meaningful alt text and numeric equivalents to charts. Before release, check high zoom, screen-reader navigation, touch targets, and all action/background contrast pairs.
+
+## Image assets
+
+Four separate images were generated with the built-in image generator and encoded as WebP for the web app in `apps/web/public/concepts/`. The images illustrate the subject; none is a meter reading or a photograph of an actual customer site.
+
+- **campus.webp** — Wide horizontal 3:2 editorial architectural photograph for a restrained energy-management publication, Indian university concrete and brick campus facade, rhythmic brise soleil, one warmly lit classroom at dusk among dark windows, mature tree casting shadows, realistic subtle film grain, indigo sky and terracotta brick. Well exposed architectural details. Clean uncluttered composition, no people, no text, no graphics.
+- **atlas.webp** — Architectural product photograph on pale ice-blue seamless paper: beautiful professionally made white cardstock physical scale model of one cutaway campus floor, four distinct open rooms with a single cobalt blue room wall and a little cobalt furnishing, precise bevels and wall thickness, soft directional shadow, axonometric view from above, lots of breathing space. Wide 3:2 frame, no labels or text or graphic overlays.
+- **ledger.webp** — Horizontal 3:2 editorial macro still life on pale blush-pink paper: three tidy stacks of realistic Indian rupee coins in ascending height, low camera angle, worn metallic edges, sculptural shadows falling right, airy upper portion, sophisticated financial magazine art direction, natural light, no overlays, no readable words numerals or lettering.
+- **works.webp** — Wide 3:2 photograph, bold tight close-up of a single real industrial electric induction motor, faded yellow painted cooling fins, charcoal steel mounting foot, matte black industrial workshop backdrop, strong raking side light. Clean purposeful composition with no people, wires, sparks, overlays, readable text or lettering.

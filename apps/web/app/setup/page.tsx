@@ -7,6 +7,7 @@ import { loadSite, sectors, siteSnapshot, type Presets, type Sector, type Site }
 import { useAccount, readAccountSite, writeAccountSite } from "../auth/account";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import LayoutEditor from "../workspace/settings/layout-editor";
 import { RoomFields, SiteDetails } from "./site-fields";
 
 export default function Setup() {
@@ -138,6 +139,7 @@ function SiteEditor({ client, userId }: { client: SupabaseClient; userId: string
           <>
             <p>{site.name} · {site.location} · {sectors[site.sector]}. Standby runs continuously. Additional load runs during the selected schedule.</p>
             <RoomFields site={site} presets={presets} busy={busy} onChange={(rooms) => setSite({ ...site, rooms })} />
+            <LayoutEditor rooms={site.rooms} busy={busy} onChange={rooms=>setSite({...site,rooms})} />
           </>
         )}
         {error && <p role="alert">{error}</p>}
