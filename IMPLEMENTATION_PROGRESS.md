@@ -2,6 +2,15 @@
 
 The deployed prototype has 11 pages and uses Vercel, FastAPI on Render, and Supabase. Try Demo starts or resumes an isolated campus run without sign-in. Signed-in users can save a configured site and reopen it in a fresh browser session. The checkboxes track full acceptance against [AGENTS.md](AGENTS.md). The production verification and remaining work are recorded below.
 
+## Delivery snapshot
+
+| Workflow | Progress |
+| --- | --- |
+| Public campus demo | The production walkthrough covered clock controls and refresh, after-hours alerts and investigations, corrective replay and task evidence, 3D comparison, rationing and relocation, forecasting, submetering, fingerprints, and budget scheduling. |
+| Signed-in sites | Production checks covered sign-in, four sector presets, site setup and settings, a persistent run shared by Lab and Overview, room events and investigations, and isolation across test accounts. Signed-in billing and reverse budgeting agreed for the same site tariff and cutoff. |
+| Signed-in corrective replay | `8e11cac` added a saved comparison of the same observed meter intervals, priced with the site's saved tariff. Local Chrome and hosted database checks passed. The production browser check awaits a healthy Render deploy of the replay release. |
+| Billing and reports | Monthly estimates, configurable rates, CSV export, text PDF extraction, editable reconciliation, and campus task-linked simulated savings work. OCR on Render and the broader reporting workflow remain open. |
+
 ## Feature status
 
 - [ ] F01 Virtual submetering and fingerprints. Campus appliance-group estimates use only aggregate demand, its prior interval and time context during inference. Estimates reconcile with an Unknown residual and show error on seven held-out synthetic days. Latest-hour fingerprints compare against matching normal slots and report consecutive excess. Startup signatures, efficiency trend attribution and validation beyond the campus simulator remain.
@@ -129,13 +138,19 @@ Keep the server-side Next.js proxy, one FastAPI service and one Supabase project
 - Local Chrome verified applying the fix, saving and reopening the comparison after refresh, exact tariff-based savings, persistence after a later tariff edit, and isolation across two signed-in accounts. The browser exercised the Next.js and FastAPI paths with the actual migrations in embedded PostgreSQL. A regression verified reduced and regular pricing across midnight in India. All 41 Python tests, three account SQL regression files, and the Next.js production build passed.
 - Release `8e11cac` was pushed to `main` after the `20261218000900_account_site_replays.sql` migration was applied to hosted Supabase. Hosted checks verified stale tariff rejection, one immutable replay on repeat approval, and account isolation. The disposable accounts were removed. Production browser verification is pending because the public Render API returned HTTP 502 for `/health` and `/openapi.json` during polling. Signed-in replays are shown in Optimization. The 3D replay and task workflows remain scoped to the campus demo.
 
+## Render rollout investigation
+
+- `3282b07` introduced the signed-in run router, a web proxy and database clock persistence. It added a publishable-key input to `render.yaml`. The Python dependency manifest, Render build and start commands, and `/health` handler stayed the same. The Supabase requests run inside signed-in API requests, after the application starts.
+- I measured three local launches per release with identical installed dependencies and the Render start command. Median time from process launch to HTTP 200 on `/health` was 0.245 s for `6592985`, 0.243 s for `3282b07`, 0.238 s for `c54c78c`, and 0.239 s for `8e11cac`. These samples measure local FastAPI readiness. Render logs are needed to time dependency installation, upload, instance allocation and health checks on the hosted service.
+- The earlier `d9b8d2f` Render attempt reported successful Uvicorn startup on port 10000 and ultimately timed out after 15m 23s. A later deploy passed with Render's TCP probe. The team has since connected GitHub and enabled **Auto-Deploy on Commit**. During the current verification attempt, the public backend continued returning HTTP 502. Render's latest deploy event and runtime logs are needed to identify the hosted blocker.
+
 ## Remaining work
 
 | Area | Open work |
 | --- | --- |
-| Production checks | Enable and verify OCR on deployed PNG, JPEG and scanned PDF fixtures. Recheck Settings immediately after first-time Setup to determine whether the empty state recurs. Verify password-reset email delivery. |
+| Production checks | Confirm the replay release is healthy on Render and finish production Chrome verification of apply, refresh and saved-tariff savings. Verify that a backend push triggers Render automatically. Enable and verify OCR on deployed PNG, JPEG and scanned PDF fixtures. Recheck the Settings empty state after Setup and verify password-reset email delivery. |
 | Signed-in workspace | Extend the deployed owner-scoped site runs to organizations with memberships and roles, shared site and run selection, and tenant-scoped history. Add the remaining setup and Settings controls, including the geometry editor and blueprint import. |
 | Monitoring and intelligence | Add location and multi-day filters, queryable multi-location history, longer forecasts, gradual anomaly detection, and broader NILM and fingerprint evaluation. Validate accuracy against labeled or measured data where available. |
 | Investigation and simulation | Persist incident lifecycle and technician feedback. Add Lab reset, more event types, generalized baseline comparisons, and scenario evaluation metrics. |
 | Digital Twin and optimization | Add building-wide geometry and timeline modes. Extend constraint-based rationing, relocation, and flexible schedule search to configured sites and support applying approved plans to their simulation. |
-| Billing and accountability | Reuse saved tariffs across Overview and investigations. Add configured utility charges, historical bill comparison, durable bill storage and fuller reports. Extend tasks to authenticated assignees and support verification with measured outcomes when available. |
+| Billing and accountability | Reuse the saved tariff in Overview and add a signed-in savings report for the saved replays. Add configured utility charges, historical bill comparison, durable bill storage and fuller reports. Extend tasks to authenticated assignees and support verification with measured outcomes when available. |
