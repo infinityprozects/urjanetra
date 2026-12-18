@@ -1,0 +1,172 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import type { DemoAlert } from "../demo-alert";
+import CorrectiveTask from "./corrective-task";
+
+const formatTime = new Intl.DateTimeFormat("en-IN", {
+  dateStyle: "medium",
+  timeStyle: "medium",
+  timeZone: "Asia/Kolkata",
+});
+const formatNumber = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
+
+function Investigation({ alert, revision, comparisonId, comparisonsReady }: {
+  alert: DemoAlert; revision: number; comparisonId?: string; comparisonsReady: boolean;
+}) {
+  const { causes, preview } = alert.investigation;
+  const router = useRouter();
+  const [confirmed, setConfirmed] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [applyError, setApplyError] = useState("");
+
+  async function applyCorrection() {
+    setPending(true);
+    setApplyError("");
+    try {
+      const response = await fetch("/api/demo/run", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", "X-Urja-Demo": "1" },
+        body: JSON.stringify({
+          action: "apply_correction",
+          alert_id: alert.id,
+          revision,
+          confirmed_discretionary: confirmed,
+        }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.message);
+      router.push(`/workspace/optimization?comparison=${encodeURIComponent(body.comparison_id)}`);
+    } catch (failure) {
+      setApplyError(failure instanceof Error ? failure.message : "Could not apply the correction.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <section aria-labelledby="investigation-title">
+      <h2 id="investigation-title">After-hours demand in {alert.room_name}</h2>
+      <p>Detected {formatTime.format(new Date(alert.detected_ts))} IST after {alert.duration_min} minutes above {formatNumber.format(alert.threshold_kw)} kW.</p>
+      <table>
+        <caption>Supporting simulated meter readings</caption>
+        <thead>
+          <tr><th scope="col">Interval start (IST)</th><th scope="col">Duration (min)</th><th scope="col">Room load (kW)</th><th scope="col">Expected standby (kW)</th><th scope="col">Schedule</th></tr>
+        </thead>
+        <tbody>
+          {alert.readings.map((reading) => (
+            <tr key={reading.start_ts}>
+              <th scope="row">{formatTime.format(new Date(reading.start_ts))}</th>
+              <td>{reading.duration_s / 60}</td>
+              <td>{formatNumber.format(reading.power_kw)}</td>
+              <td>{formatNumber.format(reading.standby_kw)}</td>
+              <td>{reading.scheduled ? "Scheduled use" : "No scheduled use"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <h3>Likely causes to check</h3>
+      <p>Confirm the cause with the room owner or a technician. The meter measures total room demand.</p>
+      <ol>
+        {causes.map((cause) => (
+          <li key={cause.title}>
+            <strong>{cause.title}</strong>
+            <p>{cause.evidence} {cause.check}</p>
+          </li>
+        ))}
+      </ol>
+      <details>
+        <summary>Preview corrective action</summary>
+        <p>
+          After confirming the room is empty, switch off equipment that can safely be turned off. This preview caps room demand at {formatNumber.format(preview.target_kw)} kW over the same {alert.duration_min}-minute window. It assumes enough discretionary load is available and essential equipment stays powered.
+        </p>
+        <table>
+          <caption>Same-window simulated comparison</caption>
+          <thead><tr><th scope="col">Metric</th><th scope="col">Observed simulation</th><th scope="col">Projected with correction</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Energy (kWh)</th><td>{formatNumber.format(preview.observed_kwh)}</td><td>{formatNumber.format(preview.projected_kwh)}</td></tr>
+            <tr><th scope="row">Peak (kW)</th><td>{formatNumber.format(preview.observed_peak_kw)}</td><td>{formatNumber.format(preview.projected_peak_kw)}</td></tr>
+          </tbody>
+        </table>
+        <p>Estimated reduction of {formatNumber.format(preview.estimated_avoided_kwh)} kWh and ₹{formatNumber.format(preview.estimated_avoided_inr)} at the demo tariff of ₹{formatNumber.format(preview.rate_inr_per_kwh)}/kWh.</p>
+        {comparisonId ? (
+          <Link className="button" href={{ pathname: "/workspace/optimization", query: { comparison: comparisonId } }}>Compare original and corrected runs</Link>
+        ) : !comparisonsReady ? (
+          <p>Applying a correction requires the demo corrections migration in Supabase.</p>
+        ) : (
+          <div className="apply-correction">
+            <p>Apply creates a separate replay with the injected classroom load switched off for this window.</p>
+            <label>
+              <input type="checkbox" checked={confirmed} disabled={pending} onChange={(event) => setConfirmed(event.target.checked)} />{" "}
+              Confirm the room is unoccupied and the simulated load is safe to switch off.
+            </label>
+            <button type="button" disabled={!confirmed || pending} onClick={() => void applyCorrection()}>
+              {pending ? "Applying…" : "Apply in simulation"}
+            </button>
+            {applyError && <p role="alert">{applyError}</p>}
+          </div>
+        )}
+      </details>
+      {alert.id.startsWith("after-hours:classroom:") && <CorrectiveTask alertId={alert.id} comparisonId={comparisonId} />}
+    </section>
+  );
+}
+
+export default function InvestigationView({ alertId }: { alertId?: string }) {
+  const [run, setRun] = useState<{
+    revision: number;
+    alerts: DemoAlert[];
+    comparisons: { id: string; alert_id: string }[];
+    comparisons_ready: boolean;
+  } | null>();
+  const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const response = await fetch("/api/demo/run?comparisons=1", { cache: "no-store", signal: controller.signal });
+        const body = await response.json();
+        if (controller.signal.aborted) return;
+        if (response.status === 404) {
+          setRun(null);
+        } else if (response.ok) {
+          setRun(body);
+        } else {
+          throw new Error(body.message);
+        }
+      } catch (failure) {
+        if (!controller.signal.aborted) {
+          setError(failure instanceof Error ? failure.message : "Could not load investigations.");
+        }
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [retry]);
+
+  const alerts = run?.alerts;
+  const selected = alerts?.find((alert) => alert.id === alertId);
+  const comparison = run?.comparisons.find((item) => item.alert_id === alertId);
+  return (
+    <main id="main-content">
+      <h1>Investigations</h1>
+      {error && <p role="alert">{error} <button onClick={() => { setError(""); setRetry((value) => value + 1); }}>Retry</button></p>}
+      {run === undefined && !error && <p role="status">Loading recent meter alerts…</p>}
+      {run !== undefined && !selected && (
+        <>
+          {alertId && <p>This alert is unavailable in the current run’s recent readings.</p>}
+          {!alerts?.length ? <p>No recent alerts to investigate. <Link href="/workspace/lab">Schedule an after-hours load in the Lab.</Link></p> : (
+            <ul>{alerts.map((alert) => (
+              <li key={alert.id}><Link href={{ pathname: "/workspace/investigations", query: { alert: alert.id } }}>After-hours demand in {alert.room_name}</Link></li>
+            ))}</ul>
+          )}
+        </>
+      )}
+      {run && selected && <Investigation key={selected.id} alert={selected} revision={run.revision} comparisonId={comparison?.id} comparisonsReady={run.comparisons_ready} />}
+    </main>
+  );
+}

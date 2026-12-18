@@ -1,0 +1,203 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { tariffQuery, useDemoTariff, type DemoTariff } from "../use-demo-tariff";
+import BillReview from "./bill-review";
+import VerifiedSavings from "./verified-savings";
+import { writeAccountSite } from "../../auth/account";
+import { defaultSiteTariff, type Site } from "../../setup/site-config";
+import { fetchSiteBill, useBillingSite } from "../use-billing-site";
+
+type Charge = { kwh: number; cost_inr: number };
+type Bill = {
+  month: string;
+  as_of: number;
+  as_of_ts: string;
+  workdays: number;
+  month_to_date: Charge;
+  forecast_meter: Charge;
+  planned_activities: Charge;
+  month_end: Charge;
+};
+
+const money = new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const energy = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
+const monthName = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
+const dateTime = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" });
+
+function timeInput(minute: number) {
+  return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+}
+
+function fromInput(value: FormDataEntryValue | null) {
+  const [hour, minute] = String(value).split(":").map(Number);
+  return hour * 60 + minute;
+}
+
+function TariffForm({ tariff, onSave, saving }: { tariff: DemoTariff; onSave: (tariff: DemoTariff) => void; saving: boolean }) {
+  const [enabled, setEnabled] = useState(tariff.reduced_enabled);
+  const [formError, setFormError] = useState("");
+  return (
+    <form onSubmit={(event) => {
+      event.preventDefault();
+      const form = new FormData(event.currentTarget);
+      const regular = Math.round(Number(form.get("regular")) * 100);
+      const reduced = enabled ? Math.round(Number(form.get("reduced")) * 100) : tariff.reduced_paise;
+      const start = enabled ? fromInput(form.get("start")) : tariff.reduced_start_min;
+      const end = enabled ? fromInput(form.get("end")) : tariff.reduced_end_min;
+      if (enabled && (reduced > regular || start === end || start % 15 || end % 15)) {
+        setFormError("Choose distinct quarter-hour boundaries and a reduced rate no higher than the regular rate.");
+        return;
+      }
+      setFormError("");
+      onSave({ regular_paise: regular, reduced_paise: reduced, reduced_start_min: start, reduced_end_min: end, reduced_enabled: enabled });
+    }}>
+      <div className="billing-tariff-fields">
+        <label>Regular rate (₹/kWh)
+          <input name="regular" type="number" min="0" max="1000" step="0.01" required defaultValue={tariff.regular_paise / 100} />
+        </label>
+        <label className="billing-check"><input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} /> Enable reduced-rate window</label>
+      </div>
+      {enabled && (
+        <div className="billing-tariff-fields">
+          <label>Reduced rate (₹/kWh)
+            <input name="reduced" type="number" min="0" max="1000" step="0.01" required defaultValue={tariff.reduced_paise / 100} />
+          </label>
+          <label>Window starts (IST)<input name="start" type="time" step="900" required defaultValue={timeInput(tariff.reduced_start_min)} /></label>
+          <label>Window ends (IST)<input name="end" type="time" step="900" required defaultValue={timeInput(tariff.reduced_end_min)} /></label>
+        </div>
+      )}
+      <button type="submit" disabled={saving}>{saving ? "Saving…" : "Save tariff"}</button>
+      {formError && <p role="alert">{formError}</p>}
+    </form>
+  );
+}
+
+export default function BillingView({ asOf, demo }: { asOf?: string; demo?: boolean }) {
+  const { client, userId, site, error, pending } = useBillingSite();
+  if (demo || (!userId && !pending)) return <BillEstimate asOf={asOf} />;
+  if (site && client && userId) {
+    return <BillEstimate key={userId} asOf={asOf} savedSite={site}
+      onSaveSite={(next, current) => writeAccountSite(client, userId, next, current)} />;
+  }
+  return (
+    <main id="main-content">
+      <h1>Billing &amp; Reports</h1>
+      {error ? <p role="alert">Could not load your saved site. {error}</p>
+        : pending ? <p role="status">Loading your site…</p>
+        : <p><Link href="/setup">Set up a site</Link> to see its monthly bill.</p>}
+      <Link href="/workspace/billing?scope=demo">Open campus demo billing</Link>
+    </main>
+  );
+}
+
+function BillEstimate({ asOf, savedSite, onSaveSite }: {
+  asOf?: string; savedSite?: Site; onSaveSite?: (next: Site, current: Site) => Promise<void>;
+}) {
+  const { tariff: demoTariff, update } = useDemoTariff();
+  const [site, setSite] = useState(savedSite);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const tariff = site ? site.tariff ?? defaultSiteTariff : demoTariff;
+  const tariffKey = JSON.stringify(tariff);
+  const tariffParams = tariffQuery(tariff).toString();
+  const [snapshot, setSnapshot] = useState(asOf);
+  const [attempt, setAttempt] = useState(0);
+  const [response, setResponse] = useState<{ query: string; bill: Bill | null; error?: string }>();
+  const query = `view=billing&${tariffParams}${snapshot ? `&as_of=${snapshot}` : ""}`;
+  const bill = response?.query === query ? response.bill : undefined;
+  const error = response?.query === query ? response.error : undefined;
+  useEffect(() => {
+    const controller = new AbortController();
+    async function load() {
+      try {
+        if (site) {
+          const body = await fetchSiteBill(site, snapshot, undefined, controller.signal);
+          if (!controller.signal.aborted) setResponse({ query, bill: body });
+          return;
+        }
+        const result = await fetch(`/api/demo/run?${query}`, { cache: "no-store", signal: controller.signal });
+        const body = await result.json();
+        if (controller.signal.aborted) return;
+        if (result.status === 404) setResponse({ query, bill: null });
+        else if (result.ok) setResponse({ query, bill: body });
+        else throw new Error(body.message ?? "Could not calculate the bill.");
+      } catch (failure) {
+        if (!controller.signal.aborted) setResponse({ query, bill: null, error: failure instanceof Error ? failure.message : "Could not calculate the bill." });
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [query, attempt, site, snapshot]);
+
+  async function saveTariff(next: DemoTariff) {
+    if (!site || !onSaveSite) { update(next); return; }
+    if (saving) return;
+    setSaving(true);
+    setSaveError("");
+    const updated = { ...site, tariff: next };
+    try {
+      await onSaveSite(updated, site);
+      setSite(updated);
+    } catch (failure) {
+      setSaveError(failure instanceof Error ? failure.message : "Could not save the tariff.");
+    } finally { setSaving(false); }
+  }
+
+  const rows: [string, Charge][] = bill ? [
+    ["Simulated month-to-date", bill.month_to_date],
+    ["Remaining meter forecast", bill.forecast_meter],
+    ...(!site ? [["Planned weekday activities", bill.planned_activities] as [string, Charge]] : []),
+    ["Projected month-end total", bill.month_end],
+  ] : [];
+  const csv = bill ? [
+    `Simulated month,${bill.month}`,
+    `Readings through UTC,${bill.as_of_ts}`,
+    "Component,Energy (kWh),Cost (INR)",
+    ...rows.map(([label, charge]) => `${label},${charge.kwh.toFixed(3)},${charge.cost_inr.toFixed(2)}`),
+  ].join("\n") : "";
+
+  return (
+    <main id="main-content">
+      <div className="page-heading">
+        <div><h1>Billing &amp; Reports</h1><p>{site ? site.name : "Campus demo"} · Simulated monthly electricity costs.</p></div>
+        <Link className="button" href={{ pathname: "/workspace/optimization", query: { view: "budget", scope: site ? "site" : "demo", ...(bill ? { as_of: bill.as_of } : {}) } }}>Open Reverse Budgeting</Link>
+      </div>
+      {site && <p><Link href="/workspace/billing?scope=demo">Open campus demo billing</Link></p>}
+      <section aria-labelledby="monthly-bill">
+        <h2 id="monthly-bill">{bill ? monthName.format(new Date(bill.month)) : "Monthly bill"}</h2>
+        {bill === undefined && <p role="status">Calculating the simulated bill…</p>}
+        {error && <p role="alert">{error}</p>}
+        {bill === null && !error && <p><Link href="/workspace/lab">Start a campus demo run</Link> to see the bill estimate.</p>}
+        {(bill || error) && <button type="button" onClick={() => { setSnapshot(undefined); setAttempt((value) => value + 1); }}>Use latest readings</button>}
+        {bill && (
+          <>
+            <p>Completed simulated readings through {dateTime.format(new Date(bill.as_of_ts))} IST.</p>
+            <dl className="metrics">
+              <div><dt>Month-to-date cost</dt><dd>₹{money.format(bill.month_to_date.cost_inr)}</dd></div>
+              <div><dt>Projected month-end cost</dt><dd>₹{money.format(bill.month_end.cost_inr)}</dd></div>
+            </dl>
+            <table>
+              <caption>Monthly bill estimate</caption>
+              <thead><tr><th scope="col">Component</th><th scope="col">Energy (kWh)</th><th scope="col">Estimated cost</th></tr></thead>
+              <tbody>{rows.map(([label, charge]) => (
+                <tr key={label}><th scope="row">{label}</th><td>{energy.format(charge.kwh)}</td><td>₹{money.format(charge.cost_inr)}</td></tr>
+              ))}</tbody>
+            </table>
+            <p>{site ? "Month-to-date readings are reconstructed from the current saved equipment and operating hours. The remaining estimate uses matching five-minute weekday and weekend profiles." : `The projection adds three planned activities on ${bill.workdays} remaining weekdays.`} The tariff applies to the entire simulated month. Estimates exclude taxes and other utility charges.</p>
+            <a className="button" href={`data:text/csv;charset=utf-8,${encodeURIComponent(csv)}`} download={`urja-netra-bill-${bill.month.slice(0, 7)}.csv`}>Export bill summary (CSV)</a>
+          </>
+        )}
+      </section>
+      <section aria-labelledby="demo-tariff">
+        <h2 id="demo-tariff">{site ? "Site tariff" : "Demo tariff"}</h2>
+        <p>{site ? "Saved to your account and used by Reverse Budgeting." : "Saved in this browser and shared by demo Billing and Reverse Budgeting."} A window that ends earlier than it starts crosses midnight.</p>
+        {saveError && <p role="alert">{saveError}</p>}
+        <TariffForm key={tariffKey} tariff={tariff} saving={saving} onSave={(next) => void saveTariff(next)} />
+      </section>
+      <BillReview />
+      {site ? <p><Link href="/workspace/billing?scope=demo#verified-savings">View campus demo savings</Link></p> : <VerifiedSavings />}
+    </main>
+  );
+}
