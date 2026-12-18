@@ -113,7 +113,7 @@ Keep the server-side Next.js proxy, one FastAPI service and one Supabase project
 
 - Overview and Lab now share a persistent clock for each saved site. The Lab supports pause, resume, and 1×, 10×, 60× and 1440× speeds. Campus scenario controls remain available through Try Demo.
 - Chrome verified the same run ID, paused time and speed after refresh and in an independent browser session for the same account. The two test accounts received different run IDs, and changing one did not affect the other. The proxy rejected missing and invalid tokens, and simultaneous writes with the same revision returned one success and one conflict. The test used a local Supabase adapter with test identities and ran the actual migration against embedded PostgreSQL. The SQL regression also denied direct table access and anonymous function calls. All 37 Python tests and the Next.js production build passed.
-- The site-run migration was applied to hosted Supabase. Production verification is pending the Vercel and Render deploys. The API uses Render’s `SUPABASE_PUBLISHABLE_KEY` for the same Supabase project.
+- Release `3282b07` was pushed to `main` and Vercel deployed it. Two disposable hosted Supabase accounts passed the migration check for separate runs, persisted pause state, stale revisions and denial of direct access to the other account’s run. Both accounts were removed after the test. Render still served the previous FastAPI build and returned HTTP 404 for `/v1/site/run`. The browser verification is pending a Render deploy of `main` with `SUPABASE_PUBLISHABLE_KEY` set for the same project.
 
 ## Remaining work
 
