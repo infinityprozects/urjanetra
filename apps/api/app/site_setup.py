@@ -138,8 +138,8 @@ def configured_rooms(site: Site) -> tuple[Room, ...]:
     )
 
 
-def read_site(site: Site, now: datetime) -> dict:
-    return {**snapshot(site.sector, now, site=(site.name, configured_rooms(site))), "location": site.location}
+def read_site(site: Site, now: datetime, events: tuple = ()) -> dict:
+    return {**snapshot(site.sector, now, events, site=(site.name, configured_rooms(site))), "location": site.location}
 
 
 @router.post("/snapshot")

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import type { Site } from "../setup/site-config";
 import { readAccountSite, useAccount } from "../auth/account";
+import type { DemoAlert } from "./demo-alert";
 
 type Snapshot = {
   name: string;
@@ -32,7 +33,7 @@ function Dashboard({ client, userId, accessToken, checking }: { client: ReturnTy
   const [sector, setSector] = useState("session");
   const [reading, setReading] = useState<Snapshot>();
   const [error, setError] = useState("");
-  const [run, setRun] = useState<{ id: string; running: boolean; speed: number }>();
+  const [run, setRun] = useState<{ id: string; running: boolean; speed: number; alerts?: DemoAlert[] }>();
   const [site, setSite] = useState<Site | null>();
   const [siteError, setSiteError] = useState("");
 
@@ -66,8 +67,8 @@ function Dashboard({ client, userId, accessToken, checking }: { client: ReturnTy
           const result = await response.json();
           if (controller.signal.aborted) return;
           if (!response.ok) throw new Error(result.message);
-          const { id, running, speed, snapshot } = result;
-          setRun({ id, running, speed });
+          const { id, running, speed, snapshot, alerts } = result;
+          setRun({ id, running, speed, alerts });
           setReading(snapshot);
           setError("");
           return;
@@ -155,6 +156,21 @@ function Dashboard({ client, userId, accessToken, checking }: { client: ReturnTy
             <div><dt>Peak today</dt><dd>{number.format(reading.totals.peak_today_kw)} kW</dd></div>
           </dl>
           <p>Demo tariff ₹{reading.rate_inr_per_kwh}/kWh</p>
+          {sector === "site" && run?.alerts && (
+            <section aria-labelledby="site-meter-alerts">
+              <h3 id="site-meter-alerts">Site meter alerts</h3>
+              {run.alerts.length === 0 ? <p>No after-hours alerts for this run.</p> : (
+                <ul>{run.alerts.slice(0, 5).map((alert) => (
+                  <li key={alert.id}>
+                    <Link href={{ pathname: "/workspace/investigations", query: { scope: "site", alert: alert.id } }}>
+                      After-hours demand in {alert.room_name}
+                    </Link>{" · "}{number.format(alert.observed_avg_kw)} kW over {alert.duration_min} min
+                  </li>
+                ))}</ul>
+              )}
+              <Link href="/workspace/investigations?scope=site">View site investigations</Link>
+            </section>
+          )}
           <table>
             <caption>Room readings</caption>
             <thead><tr><th scope="col">Room</th><th scope="col">Load (kW)</th><th scope="col">Today (kWh)</th></tr></thead>

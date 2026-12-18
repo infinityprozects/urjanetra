@@ -21,15 +21,17 @@ type Run = {
   revision: number;
   speed: number;
   running: boolean;
-  events?: { id: string; starts_at: string; ends_at: string; status: "scheduled" | "active" | "ended" }[];
+  events?: { id: string; room_name?: string; starts_at: string; ends_at: string; status: "scheduled" | "active" | "ended" }[];
   alerts?: DemoAlert[];
   snapshot: {
     name: string;
     virtual_ts: string;
+    rooms: { id: string; name: string }[];
     totals: { power_kw: number; energy_today_kwh: number };
   };
 };
 type RunAction = { action: "pause" | "resume" | "after_hours_load" } | { action: "speed"; speed: number };
+type SiteLoadAction = { action: "after_hours_load"; room_id: string };
 
 export default function LabView({ demo }: { demo: boolean }) {
   const { session, error } = useAccount();
@@ -48,6 +50,7 @@ function LabRun({ accessToken }: { accessToken?: string }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
+  const [roomId, setRoomId] = useState("");
   const clockHour = run ? String(Math.floor((Date.parse(run.snapshot.virtual_ts) + 19800000) / 3600000)) : "";
   const { forecast, error: forecastError, retry: retryForecast } = useDemandForecast(Boolean(run) && !accountRun, clockHour);
   const events = run?.events ?? [];
@@ -99,7 +102,7 @@ function LabRun({ accessToken }: { accessToken?: string }) {
     };
   }, [accessToken, endpoint, pending, refresh]);
 
-  async function mutate(action?: RunAction) {
+  async function mutate(action?: RunAction | SiteLoadAction) {
     if (pending || (action && !run)) return;
     setPending(true);
     setError("");
@@ -156,7 +159,27 @@ function LabRun({ accessToken }: { accessToken?: string }) {
             <div><dt>Current load</dt><dd>{formatNumber.format(run.snapshot.totals.power_kw)} kW</dd></div>
             <div><dt>Energy today</dt><dd>{formatNumber.format(run.snapshot.totals.energy_today_kwh)} kWh</dd></div>
           </dl>
-          {accountRun ? <p>After-hours loads, supply cuts, and forecast alerts are available in the campus demo.</p> : <>
+          {accountRun ? (
+            <section aria-labelledby="site-load-title">
+              <h3 id="site-load-title">After-hours load</h3>
+              <p>Add a simulated load for 30 minutes in the room’s next unscheduled window. The alert appears after three completed five-minute readings above standby.</p>
+              <form className="forecast-limit-form" onSubmit={(event) => {
+                event.preventDefault();
+                if (roomId) void mutate({ action: "after_hours_load", room_id: roomId });
+              }}>
+                <label htmlFor="site-load-room">Room</label>
+                <select id="site-load-room" value={roomId} required disabled={pending} onChange={(event) => setRoomId(event.target.value)}>
+                  <option value="">Select a room</option>
+                  {run.snapshot.rooms.map((room) => <option key={room.id} value={room.id}>{room.name}</option>)}
+                </select>
+                <button disabled={!roomId || pending}>Schedule after-hours load</button>
+              </form>
+              {events.length > 0 && <ul>{events.map((event) => (
+                <li key={event.id}>{event.room_name} · {event.status} · {formatTime.format(new Date(event.starts_at))} IST</li>
+              ))}</ul>}
+              <p><Link href="/workspace/investigations?scope=site">Open site investigations</Link></p>
+            </section>
+          ) : <>
             <SupplyCutControl revision={run.revision} virtualTime={run.snapshot.virtual_ts} onSaved={() => setRefresh((value) => value + 1)} />
             <h3>After-hours load</h3>
             <p>Add a 30-minute load to the classroom at its next unscheduled window. Use 1440× to reach it sooner.</p>
@@ -183,7 +206,7 @@ function LabRun({ accessToken }: { accessToken?: string }) {
                   Observed {formatNumber.format(alert.observed_avg_kw)} kW on average over {alert.duration_min} minutes,
                   above the {formatNumber.format(alert.threshold_kw)} kW alert threshold.
                   {" Detected "}{formatTime.format(new Date(alert.detected_ts))} IST.
-                  {" "}<Link href={{ pathname: "/workspace/investigations", query: { alert: alert.id } }}>Investigate alert</Link>
+                  {" "}<Link href={{ pathname: "/workspace/investigations", query: { scope: "demo", alert: alert.id } }}>Investigate alert</Link>
                 </p>
               ))}
             </div>

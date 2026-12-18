@@ -13,20 +13,23 @@ async function proxy(request: NextRequest) {
     try {
       body = JSON.stringify(await request.json());
     } catch {
-      return NextResponse.json({ message: "Enter a valid clock change." }, { status: 400, headers });
+      return NextResponse.json({ message: "Enter a valid site run change." }, { status: 400, headers });
     }
   }
   try {
-    const upstream = await fetch(simulationUrl("/v1/site/run"), {
+    const url = simulationUrl("/v1/site/run");
+    const alert = request.nextUrl.searchParams.get("alert");
+    if (alert) url.searchParams.set("alert", alert);
+    const upstream = await fetch(url, {
       method: request.method,
       headers: { Authorization: authorization, "Content-Type": "application/json" },
       body,
       cache: "no-store",
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(14000),
     });
     const result = await upstream.json();
     return NextResponse.json(upstream.ok ? result : {
-      message: typeof result.detail === "string" ? result.detail : "Enter a valid clock change.",
+      message: typeof result.detail === "string" ? result.detail : "Enter a valid site run change.",
     }, { status: upstream.status, headers });
   } catch {
     return NextResponse.json({ message: "The site simulation is unavailable. Try again." }, { status: 503, headers });

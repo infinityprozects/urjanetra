@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from math import cos, pi
 from random import Random
+from typing import Optional
 
 INTERVAL_SECONDS = 300
 OFFSET_SECONDS = 19800
@@ -22,6 +23,8 @@ class LoadEvent:
     start_s: int
     end_s: int
     extra_kw: float
+    meter_room: Optional[Room] = None
+    meter_sector: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -88,6 +91,11 @@ def room_load_components(sector: str, room: Room, tick: int, events: tuple = ())
 
 def room_reading(sector: str, room: Room, tick: int, events: tuple = ()) -> RoomReading:
     start_s = tick * INTERVAL_SECONDS
+    for event in events:
+        if event.meter_room is not None and event.room_id == room.id and event.start_s <= start_s < event.end_s:
+            room = event.meter_room
+            sector = event.meter_sector or sector
+            break
     return RoomReading(room.id, start_s, sum(room_load_components(sector, room, tick, events)),
                        is_scheduled(room, start_s), room.base_kw)
 
@@ -103,9 +111,10 @@ def snapshot(sector: str, now: datetime, events: tuple = (), *, site=None) -> di
     total_power_by_interval = [0.0] * (bucket - first_bucket + 1)
 
     for room in rooms:
+        room_events = tuple(event for event in events if event.room_id == room.id)
         power_by_interval = []
         for index, tick in enumerate(range(first_bucket, bucket + 1)):
-            power = room_reading(sector, room, tick, events).power_kw
+            power = room_reading(sector, room, tick, room_events).power_kw
             power_by_interval.append(power)
             total_power_by_interval[index] += power
 

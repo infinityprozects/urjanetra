@@ -34,6 +34,8 @@ The server-side web proxy defaults to `http://127.0.0.1:8000`. Set `API_URL` in 
 
 Apply the [account sites](supabase/migrations/20261218000600_account_sites.sql) and [account site runs](supabase/migrations/20261218000700_account_site_runs.sql) migrations in order. Set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` in both the web and FastAPI environments. Sign in, save a site in Setup, and open Overview or Simulation Lab. The first visit creates the run. Both pages use the same run ID, virtual time, and saved site configuration. Pause or change speed in the Lab and reopen either page to see the saved clock state. Try Demo opens the separate campus scenario.
 
+Apply the [signed-in site alerts migration](supabase/migrations/20261218000800_account_site_alerts.sql) and set `SUPABASE_SECRET_KEY` on FastAPI to enable signed-in events. In Lab, select a room and schedule an after-hours load. Use 1440× to reach the next unscheduled window, then open the alert under **Site meter alerts** in Overview after three completed five-minute readings. The investigation shows supporting readings, standby demand, likely causes and suggested checks.
+
 ### Enable Simulation Lab
 
 1. Apply the migrations in order using the SQL editor or your normal migration workflow. Ensure the Data API is enabled for the `public` schema. [Demo runs](supabase/migrations/20261218000100_demo_runs.sql), [demo events](supabase/migrations/20261218000200_demo_run_events.sql), [demo corrections](supabase/migrations/20261218000300_demo_corrections.sql), [supply cuts](supabase/migrations/20261218000400_demo_supply_cuts.sql), [corrective tasks](supabase/migrations/20261218000500_demo_corrective_tasks.sql).

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { useAccount } from "../../auth/account";
 import type { DemoAlert } from "../demo-alert";
 import CorrectiveTask from "./corrective-task";
 
@@ -13,8 +14,8 @@ const formatTime = new Intl.DateTimeFormat("en-IN", {
 });
 const formatNumber = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
 
-function Investigation({ alert, revision, comparisonId, comparisonsReady }: {
-  alert: DemoAlert; revision: number; comparisonId?: string; comparisonsReady: boolean;
+function Investigation({ alert, revision, comparisonId, comparisonsReady, site }: {
+  alert: DemoAlert; revision: number; comparisonId?: string; comparisonsReady?: boolean; site: boolean;
 }) {
   const { causes, preview } = alert.investigation;
   const router = useRouter();
@@ -90,8 +91,8 @@ function Investigation({ alert, revision, comparisonId, comparisonsReady }: {
             <tr><th scope="row">Peak (kW)</th><td>{formatNumber.format(preview.observed_peak_kw)}</td><td>{formatNumber.format(preview.projected_peak_kw)}</td></tr>
           </tbody>
         </table>
-        <p>Estimated reduction of {formatNumber.format(preview.estimated_avoided_kwh)} kWh and ₹{formatNumber.format(preview.estimated_avoided_inr)} at the demo tariff of ₹{formatNumber.format(preview.rate_inr_per_kwh)}/kWh.</p>
-        {comparisonId ? (
+        <p>Estimated reduction of {formatNumber.format(preview.estimated_avoided_kwh)} kWh and ₹{formatNumber.format(preview.estimated_avoided_inr)} at the {site ? "regular simulation rate" : "demo tariff"} of ₹{formatNumber.format(preview.rate_inr_per_kwh)}/kWh.</p>
+        {site ? null : comparisonId ? (
           <Link className="button" href={{ pathname: "/workspace/optimization", query: { comparison: comparisonId } }}>Compare original and corrected runs</Link>
         ) : !comparisonsReady ? (
           <p>Applying a correction requires the demo corrections migration in Supabase.</p>
@@ -109,17 +110,30 @@ function Investigation({ alert, revision, comparisonId, comparisonsReady }: {
           </div>
         )}
       </details>
-      {alert.id.startsWith("after-hours:classroom:") && <CorrectiveTask alertId={alert.id} comparisonId={comparisonId} />}
+      {!site && alert.id.startsWith("after-hours:classroom:") && <CorrectiveTask alertId={alert.id} comparisonId={comparisonId} />}
     </section>
   );
 }
 
-export default function InvestigationView({ alertId }: { alertId?: string }) {
+export default function InvestigationView({ alertId, scope }: { alertId?: string; scope?: "site" | "demo" }) {
+  const { session, error } = useAccount();
+  if (scope !== "demo" && !error && session === undefined) {
+    return <main id="main-content"><h1>Investigations</h1><p role="status">Checking sign-in…</p></main>;
+  }
+  if (scope === "site" && !session) {
+    return <main id="main-content"><h1>Investigations</h1><p><Link href="/auth">Sign in</Link> to open site investigations.</p></main>;
+  }
+  const siteSession = scope === "demo" ? null : session;
+  return <RunInvestigations key={siteSession?.user.id ?? "demo"} alertId={alertId} accessToken={siteSession?.access_token} />;
+}
+
+function RunInvestigations({ alertId, accessToken }: { alertId?: string; accessToken?: string }) {
+  const site = Boolean(accessToken);
   const [run, setRun] = useState<{
     revision: number;
     alerts: DemoAlert[];
-    comparisons: { id: string; alert_id: string }[];
-    comparisons_ready: boolean;
+    comparisons?: { id: string; alert_id: string }[];
+    comparisons_ready?: boolean;
   } | null>();
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
@@ -128,7 +142,13 @@ export default function InvestigationView({ alertId }: { alertId?: string }) {
     const controller = new AbortController();
     async function load() {
       try {
-        const response = await fetch("/api/demo/run?comparisons=1", { cache: "no-store", signal: controller.signal });
+        const endpoint = accessToken
+          ? "/api/site/run" + (alertId ? `?alert=${encodeURIComponent(alertId)}` : "")
+          : "/api/demo/run?comparisons=1";
+        const response = await fetch(endpoint, {
+          cache: "no-store", signal: controller.signal,
+          headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
+        });
         const body = await response.json();
         if (controller.signal.aborted) return;
         if (response.status === 404) {
@@ -146,27 +166,28 @@ export default function InvestigationView({ alertId }: { alertId?: string }) {
     }
     void load();
     return () => controller.abort();
-  }, [retry]);
+  }, [accessToken, alertId, retry]);
 
   const alerts = run?.alerts;
   const selected = alerts?.find((alert) => alert.id === alertId);
-  const comparison = run?.comparisons.find((item) => item.alert_id === alertId);
+  const comparison = run?.comparisons?.find((item) => item.alert_id === alertId);
   return (
     <main id="main-content">
       <h1>Investigations</h1>
+      {site && <p><Link href="/workspace">Open site Overview</Link> · <Link href="/workspace/investigations?scope=demo">Campus demo investigations</Link></p>}
       {error && <p role="alert">{error} <button onClick={() => { setError(""); setRetry((value) => value + 1); }}>Retry</button></p>}
       {run === undefined && !error && <p role="status">Loading recent meter alerts…</p>}
       {run !== undefined && !selected && (
         <>
-          {alertId && <p>This alert is unavailable in the current run’s recent readings.</p>}
-          {!alerts?.length ? <p>No recent alerts to investigate. <Link href="/workspace/lab?scope=demo">Schedule an after-hours load in the Lab.</Link></p> : (
+          {alertId && <p>This alert is unavailable in the current run.</p>}
+          {!alerts?.length ? <p>No recent alerts to investigate. <Link href={site ? "/workspace/lab" : "/workspace/lab?scope=demo"}>Schedule an after-hours load in the Lab.</Link></p> : (
             <ul>{alerts.map((alert) => (
-              <li key={alert.id}><Link href={{ pathname: "/workspace/investigations", query: { alert: alert.id } }}>After-hours demand in {alert.room_name}</Link></li>
+              <li key={alert.id}><Link href={{ pathname: "/workspace/investigations", query: { scope: site ? "site" : "demo", alert: alert.id } }}>After-hours demand in {alert.room_name}</Link></li>
             ))}</ul>
           )}
         </>
       )}
-      {run && selected && <Investigation key={selected.id} alert={selected} revision={run.revision} comparisonId={comparison?.id} comparisonsReady={run.comparisons_ready} />}
+      {run && selected && <Investigation key={selected.id} alert={selected} revision={run.revision} comparisonId={comparison?.id} comparisonsReady={run.comparisons_ready} site={site} />}
     </main>
   );
 }
