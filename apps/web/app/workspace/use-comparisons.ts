@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import type { SiteTariff } from "../setup/site-config";
 
 export type Metrics = {
   energy_kwh: number;
@@ -18,15 +19,16 @@ export type Comparison = {
   ends_at: string;
   threshold_kw: number;
   standby_kw: number;
-  rate_inr_per_kwh: number;
+  rate_inr_per_kwh?: number;
+  tariff?: SiteTariff;
   original: Metrics;
   corrected: Metrics;
   avoided_kwh: number;
   avoided_inr: number;
-  readings: { starts_at: string; original_kw: number; corrected_kw: number }[];
+  readings: { starts_at: string; original_kw: number; corrected_kw: number; rate_inr_per_kwh?: number }[];
 };
 
-export function useComparisons() {
+export function useComparisons(accessToken?: string, comparisonId?: string) {
   const [comparisons, setComparisons] = useState<Comparison[]>();
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -35,7 +37,12 @@ export function useComparisons() {
     const controller = new AbortController();
     async function load() {
       try {
-        const response = await fetch("/api/demo/run?comparisons=1", { cache: "no-store", signal: controller.signal });
+        const query = new URLSearchParams({ view: "replays" });
+        if (comparisonId) query.set("alert", comparisonId);
+        const response = await fetch(accessToken ? `/api/site/run?${query}` : "/api/demo/run?comparisons=1", {
+          cache: "no-store", signal: controller.signal,
+          headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
+        });
         const body = await response.json();
         if (controller.signal.aborted) return;
         if (response.status === 404) setComparisons([]);
@@ -50,7 +57,7 @@ export function useComparisons() {
     }
     void load();
     return () => controller.abort();
-  }, [attempt]);
+  }, [accessToken, comparisonId, attempt]);
 
   return {
     comparisons,

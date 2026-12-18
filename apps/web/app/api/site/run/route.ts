@@ -17,7 +17,8 @@ async function proxy(request: NextRequest) {
     }
   }
   try {
-    const url = simulationUrl("/v1/site/run");
+    const replays = request.method === "GET" && request.nextUrl.searchParams.get("view") === "replays";
+    const url = simulationUrl(replays ? "/v1/site/run/replays" : "/v1/site/run");
     const alert = request.nextUrl.searchParams.get("alert");
     if (alert) url.searchParams.set("alert", alert);
     const upstream = await fetch(url, {

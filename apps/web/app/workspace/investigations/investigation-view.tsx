@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useAccount } from "../../auth/account";
 import type { DemoAlert } from "../demo-alert";
+import type { Comparison } from "../use-comparisons";
 import CorrectiveTask from "./corrective-task";
 
 const formatTime = new Intl.DateTimeFormat("en-IN", {
@@ -14,10 +15,17 @@ const formatTime = new Intl.DateTimeFormat("en-IN", {
 });
 const formatNumber = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
 
-function Investigation({ alert, revision, comparisonId, comparisonsReady, site }: {
-  alert: DemoAlert; revision: number; comparisonId?: string; comparisonsReady?: boolean; site: boolean;
+function Investigation({ alert, revision, comparisonId, comparisonsReady, accessToken, replay, reload }: {
+  alert: DemoAlert; revision: number; comparisonId?: string; comparisonsReady?: boolean;
+  accessToken?: string; replay?: Comparison; reload: () => void;
 }) {
   const { causes, preview } = alert.investigation;
+  const scope = accessToken ? "site" : "demo";
+  const estimate = replay ? {
+    observed_kwh: replay.original.energy_kwh, projected_kwh: replay.corrected.energy_kwh,
+    observed_peak_kw: replay.original.peak_kw, projected_peak_kw: replay.corrected.peak_kw,
+    estimated_avoided_kwh: replay.avoided_kwh, estimated_avoided_inr: replay.avoided_inr,
+  } : preview;
   const router = useRouter();
   const [confirmed, setConfirmed] = useState(false);
   const [pending, setPending] = useState(false);
@@ -27,19 +35,24 @@ function Investigation({ alert, revision, comparisonId, comparisonsReady, site }
     setPending(true);
     setApplyError("");
     try {
-      const response = await fetch("/api/demo/run", {
+      const response = await fetch(accessToken ? "/api/site/run" : "/api/demo/run", {
         method: "PATCH",
-        headers: { "Content-Type": "application/json", "X-Urja-Demo": "1" },
+        headers: { "Content-Type": "application/json", ...(accessToken
+          ? { Authorization: `Bearer ${accessToken}` } : { "X-Urja-Demo": "1" }) },
         body: JSON.stringify({
           action: "apply_correction",
           alert_id: alert.id,
           revision,
           confirmed_discretionary: confirmed,
+          ...(accessToken && { preview_tariff: replay?.tariff }),
         }),
       });
       const body = await response.json();
-      if (!response.ok) throw new Error(body.message);
-      router.push(`/workspace/optimization?comparison=${encodeURIComponent(body.comparison_id)}`);
+      if (!response.ok) {
+        if (response.status === 409) setConfirmed(false);
+        throw new Error(body.message);
+      }
+      router.push(`/workspace/optimization?scope=${scope}&comparison=${encodeURIComponent(body.comparison_id)}`);
     } catch (failure) {
       setApplyError(failure instanceof Error ? failure.message : "Could not apply the correction.");
     } finally {
@@ -80,37 +93,37 @@ function Investigation({ alert, revision, comparisonId, comparisonsReady, site }
       </ol>
       <details>
         <summary>Preview corrective action</summary>
-        <p>
+        {accessToken ? <p>The replay removes the injected load from the observed {alert.duration_min}-minute window and keeps the room’s simulated standby demand. Both sides use the same tariff for those intervals.</p> : <p>
           After confirming the room is empty, switch off equipment that can safely be turned off. This preview caps room demand at {formatNumber.format(preview.target_kw)} kW over the same {alert.duration_min}-minute window. It assumes enough discretionary load is available and essential equipment stays powered.
-        </p>
+        </p>}
         <table>
           <caption>Same-window simulated comparison</caption>
           <thead><tr><th scope="col">Metric</th><th scope="col">Observed simulation</th><th scope="col">Projected with correction</th></tr></thead>
           <tbody>
-            <tr><th scope="row">Energy (kWh)</th><td>{formatNumber.format(preview.observed_kwh)}</td><td>{formatNumber.format(preview.projected_kwh)}</td></tr>
-            <tr><th scope="row">Peak (kW)</th><td>{formatNumber.format(preview.observed_peak_kw)}</td><td>{formatNumber.format(preview.projected_peak_kw)}</td></tr>
+            <tr><th scope="row">Energy (kWh)</th><td>{formatNumber.format(estimate.observed_kwh)}</td><td>{formatNumber.format(estimate.projected_kwh)}</td></tr>
+            <tr><th scope="row">Peak (kW)</th><td>{formatNumber.format(estimate.observed_peak_kw)}</td><td>{formatNumber.format(estimate.projected_peak_kw)}</td></tr>
           </tbody>
         </table>
-        <p>Estimated reduction of {formatNumber.format(preview.estimated_avoided_kwh)} kWh and ₹{formatNumber.format(preview.estimated_avoided_inr)} at the {site ? "regular simulation rate" : "demo tariff"} of ₹{formatNumber.format(preview.rate_inr_per_kwh)}/kWh.</p>
-        {site ? null : comparisonId ? (
-          <Link className="button" href={{ pathname: "/workspace/optimization", query: { comparison: comparisonId } }}>Compare original and corrected runs</Link>
-        ) : !comparisonsReady ? (
+        <p>Simulated reduction of {formatNumber.format(estimate.estimated_avoided_kwh)} kWh and ₹{formatNumber.format(estimate.estimated_avoided_inr)}{accessToken ? (comparisonId ? " using the tariff saved with this replay" : " using the current site tariff") : ` at the demo tariff of ₹${formatNumber.format(preview.rate_inr_per_kwh)}/kWh`}.</p>
+        {comparisonId ? (
+          <Link className="button" href={{ pathname: "/workspace/optimization", query: { scope, comparison: comparisonId } }}>Compare original and corrected runs</Link>
+        ) : !accessToken && !comparisonsReady ? (
           <p>Applying a correction requires the demo corrections migration in Supabase.</p>
         ) : (
           <div className="apply-correction">
-            <p>Apply creates a separate replay with the injected classroom load switched off for this window.</p>
+            <p>Apply saves a separate replay with the injected load switched off for this window. Your ongoing run keeps its original readings.</p>
             <label>
               <input type="checkbox" checked={confirmed} disabled={pending} onChange={(event) => setConfirmed(event.target.checked)} />{" "}
               Confirm the room is unoccupied and the simulated load is safe to switch off.
             </label>
-            <button type="button" disabled={!confirmed || pending} onClick={() => void applyCorrection()}>
+            <button type="button" disabled={!confirmed || pending || Boolean(accessToken && !replay?.tariff)} onClick={() => void applyCorrection()}>
               {pending ? "Applying…" : "Apply in simulation"}
             </button>
-            {applyError && <p role="alert">{applyError}</p>}
+            {applyError && <p role="alert">{applyError} <button onClick={() => { setApplyError(""); setConfirmed(false); reload(); }}>Reload investigation</button></p>}
           </div>
         )}
       </details>
-      {!site && alert.id.startsWith("after-hours:classroom:") && <CorrectiveTask alertId={alert.id} comparisonId={comparisonId} />}
+      {!accessToken && alert.id.startsWith("after-hours:classroom:") && <CorrectiveTask alertId={alert.id} comparisonId={comparisonId} />}
     </section>
   );
 }
@@ -134,6 +147,8 @@ function RunInvestigations({ alertId, accessToken }: { alertId?: string; accessT
     alerts: DemoAlert[];
     comparisons?: { id: string; alert_id: string }[];
     comparisons_ready?: boolean;
+    replay_preview?: Comparison;
+    replay_saved?: boolean;
   } | null>();
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
@@ -170,7 +185,7 @@ function RunInvestigations({ alertId, accessToken }: { alertId?: string; accessT
 
   const alerts = run?.alerts;
   const selected = alerts?.find((alert) => alert.id === alertId);
-  const comparison = run?.comparisons?.find((item) => item.alert_id === alertId);
+  const comparisonId = run?.replay_saved ? run.replay_preview?.id : run?.comparisons?.find((item) => item.alert_id === alertId)?.id;
   return (
     <main id="main-content">
       <h1>Investigations</h1>
@@ -187,7 +202,7 @@ function RunInvestigations({ alertId, accessToken }: { alertId?: string; accessT
           )}
         </>
       )}
-      {run && selected && <Investigation key={selected.id} alert={selected} revision={run.revision} comparisonId={comparison?.id} comparisonsReady={run.comparisons_ready} site={site} />}
+      {run && selected && <Investigation key={selected.id} alert={selected} revision={run.revision} comparisonId={comparisonId} comparisonsReady={run.comparisons_ready} accessToken={accessToken} replay={run.replay_preview} reload={() => setRetry((value) => value + 1)} />}
     </main>
   );
 }

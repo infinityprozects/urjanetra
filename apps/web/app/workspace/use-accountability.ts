@@ -8,7 +8,7 @@ export type CorrectiveTask = {
   alert_id: string;
   assignee: string;
   status: "assigned" | "in_progress" | "completed";
-  evidence: Comparison | null;
+  evidence: (Comparison & { rate_inr_per_kwh: number }) | null;
 };
 
 export function useAccountability() {

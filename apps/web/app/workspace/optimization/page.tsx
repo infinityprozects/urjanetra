@@ -10,5 +10,6 @@ export default async function OptimizationPage({
   const { comparison, view, cut, as_of, scope } = await searchParams;
   if (view === "rationing") return <RationingView cutId={typeof cut === "string" ? cut : undefined} />;
   if (view === "budget") return <AccountBudgetView key={`${scope}:${as_of}`} scope={scope} asOf={typeof as_of === "string" && /^\d+$/.test(as_of) ? as_of : undefined} />;
-  return <OptimizationView comparisonId={typeof comparison === "string" ? comparison : undefined} />;
+  const comparisonId = typeof comparison === "string" ? comparison : undefined;
+  return <OptimizationView comparisonId={comparisonId} scope={scope === "site" || scope === "demo" ? scope : comparisonId ? "demo" : undefined} />;
 }

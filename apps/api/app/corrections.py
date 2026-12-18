@@ -1,41 +1,55 @@
 from datetime import datetime, timezone
 
 from .alerts import STANDBY_MARGIN_KW
-from .simulation import INTERVAL_SECONDS, PRESETS, LoadEvent, room_reading
+from .billing import Tariff
+from .simulation import INTERVAL_SECONDS, OFFSET_SECONDS, PRESETS, LoadEvent, Room, room_reading
 
 
-def compare_correction(sector: str, event: LoadEvent, start_s: int, end_s: int, rate: float) -> dict:
-    room = next(room for room in PRESETS[sector][1] if room.id == event.room_id)
+def _compare_window(sector, room, event, start_s, end_s, rate_at):
     threshold_kw = room.base_kw + STANDBY_MARGIN_KW
-    intervals = [
-        (room_reading(sector, room, tick, (event,)), room_reading(sector, room, tick))
-        for tick in range(start_s // INTERVAL_SECONDS, end_s // INTERVAL_SECONDS)
-    ]
+    hours = INTERVAL_SECONDS / 3600
+    readings = []
+    for stamp in range(start_s, end_s, INTERVAL_SECONDS):
+        tick = stamp // INTERVAL_SECONDS
+        readings.append({
+            "starts_at": datetime.fromtimestamp(stamp, timezone.utc).isoformat(),
+            "original_kw": room_reading(sector, room, tick, (event,)).power_kw,
+            "corrected_kw": room_reading(sector, room, tick).power_kw,
+            "rate_inr_per_kwh": rate_at(stamp),
+        })
 
-    def metrics(readings):
-        powers = [reading.power_kw for reading in readings]
-        kwh = sum(powers) * INTERVAL_SECONDS / 3600
+    def metrics(column):
+        powers = [reading[column] for reading in readings]
         return {
-            "energy_kwh": kwh,
+            "energy_kwh": sum(powers) * hours,
             "peak_kw": max(powers),
-            "cost_inr": kwh * rate,
+            "cost_inr": sum(point[column] * point["rate_inr_per_kwh"] * hours for point in readings),
             "above_threshold_minutes": sum(power > threshold_kw for power in powers) * INTERVAL_SECONDS // 60,
         }
 
-    original = metrics(point for point, _ in intervals)
-    corrected = metrics(point for _, point in intervals)
+    original = metrics("original_kw")
+    corrected = metrics("corrected_kw")
     return {
         "room_name": room.name,
         "threshold_kw": threshold_kw,
         "standby_kw": room.base_kw,
-        "rate_inr_per_kwh": rate,
         "original": original,
         "corrected": corrected,
         "avoided_kwh": original["energy_kwh"] - corrected["energy_kwh"],
         "avoided_inr": original["cost_inr"] - corrected["cost_inr"],
-        "readings": [{
-            "starts_at": datetime.fromtimestamp(original_point.start_s, timezone.utc).isoformat(),
-            "original_kw": original_point.power_kw,
-            "corrected_kw": corrected_point.power_kw,
-        } for original_point, corrected_point in intervals],
+        "readings": readings,
     }
+
+
+def compare_correction(sector: str, event: LoadEvent, start_s: int, end_s: int, rate: float) -> dict:
+    room = next(room for room in PRESETS[sector][1] if room.id == event.room_id)
+    return {**_compare_window(sector, room, event, start_s, end_s, lambda _: rate), "rate_inr_per_kwh": rate}
+
+
+def compare_site_correction(sector: str, room: Room, event: LoadEvent, start_s: int, end_s: int,
+                            tariff: Tariff) -> dict:
+    def rate_at(stamp):
+        local_minute = (stamp + OFFSET_SECONDS) % 86400 // 60
+        return tariff.rate_paise(local_minute) / 100
+
+    return _compare_window(sector, room, event, start_s, end_s, rate_at)
