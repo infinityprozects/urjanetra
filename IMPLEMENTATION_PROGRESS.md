@@ -7,7 +7,7 @@ The deployed prototype has 11 pages and uses Vercel, FastAPI on Render, and Supa
 - The site workflow includes room forecasts, matched historical comparisons, reviewed blueprint outlines, multi-room budget and capacity approvals, saved-tariff billing and authenticated technician assignments. The local API suite passed all 76 tests. Apply the account casework migration for technician history in a new environment.
 - The [UI/UX audit](UI_UX_AUDIT.md) covers 11 product pages at 1440px and 390px. UI and UX each scored 6/10. Priority improvements include mobile navigation, first-use planning and focused room editing.
 - The [landing design guide](LANDING_DESIGN.md) documents four alternatives at `/concepts` alongside the current homepage at `/`. Chrome verified all four at both widths, including meter selection, the tariff slider, the capacity comparison and primary destinations. The production web build passed with the gallery and all four routes.
-- Hosted deployment verification remains open.
+- After pulling `4038ef2`, I reran all 76 backend tests under Python 3.12 with the declared dependencies. The web TypeScript check and production build passed. The public Render API responded and exposed replay, blueprint and casework routes. The signed-in corrective replay also passed a production browser check. Hosted workflow checks for the broader release remain open.
 
 ## Delivery snapshot
 
@@ -15,7 +15,7 @@ The deployed prototype has 11 pages and uses Vercel, FastAPI on Render, and Supa
 | --- | --- |
 | Public campus demo | The production walkthrough covered clock controls and refresh, after-hours alerts and investigations, corrective replay and task evidence, 3D comparison, rationing and relocation, forecasting, submetering, fingerprints, and budget scheduling. |
 | Signed-in sites | Production checks covered sign-in, four sector presets, site setup and settings, a persistent run shared by Lab and Overview, room events and investigations, and isolation across test accounts. Signed-in billing and reverse budgeting agreed for the same site tariff and cutoff. |
-| Signed-in corrective replay | `8e11cac` added a saved comparison of the same observed meter intervals, priced with the site's saved tariff. Local Chrome and hosted database checks passed. The production browser check awaits a healthy Render deploy of the replay release. |
+| Signed-in corrective replay | Production Chrome verified saving the tariff, applying a correction, reopening the saved comparison and isolating the replay between accounts. The before-and-after comparison prices the same observed intervals using the tariff saved at approval. |
 | Billing and reports | Monthly estimates, configurable rates, CSV export, text PDF extraction, editable reconciliation, and campus task-linked simulated savings work. OCR on Render and the broader reporting workflow remain open. |
 
 ## Feature status
@@ -143,7 +143,8 @@ Keep the server-side Next.js proxy, one FastAPI service and one Supabase project
 
 - From a signed-in investigation, **Apply in simulation** saves a correction for the completed meter intervals that triggered the alert. Optimization shows original and corrected power, energy, peak, and costs. It prices each five-minute interval at the site's saved regular or reduced rate. The saved replay retains both the original readings and tariff, and approval leaves the ongoing run untouched. Applying the same correction again opens the same replay.
 - Local Chrome verified applying the fix, saving and reopening the comparison after refresh, exact tariff-based savings, persistence after a later tariff edit, and isolation across two signed-in accounts. The browser exercised the Next.js and FastAPI paths with the actual migrations in embedded PostgreSQL. A regression verified reduced and regular pricing across midnight in India. All 41 Python tests, three account SQL regression files, and the Next.js production build passed.
-- Release `8e11cac` was pushed to `main` after the `20261218000900_account_site_replays.sql` migration was applied to hosted Supabase. Hosted checks verified stale tariff rejection, one immutable replay on repeat approval, and account isolation. The disposable accounts were removed. Production browser verification is pending because the public Render API returned HTTP 502 for `/health` and `/openapi.json` during polling. Signed-in replays are shown in Optimization. The 3D replay and task workflows remain scoped to the campus demo.
+- Release `8e11cac` was pushed to `main` after the `20261218000900_account_site_replays.sql` migration was applied to hosted Supabase. Hosted checks verified stale tariff rejection, one immutable replay on repeat approval, and account isolation. The disposable accounts were removed. HTTP 502 responses from Render blocked the initial production browser attempt.
+- Production Chrome subsequently saved ₹12.75/kWh in Billing, applied a signed-in correction and reopened the comparison after refresh. The original readings stayed intact. The replay showed 0.78 kWh and ₹9.94 in simulated savings and kept the approval tariff after the site rate changed to ₹25/kWh. A second account could not open the saved replay. Both disposable accounts were removed.
 
 ## Render rollout investigation
 
@@ -155,9 +156,9 @@ Keep the server-side Next.js proxy, one FastAPI service and one Supabase project
 
 | Area | Open work |
 | --- | --- |
-| Production checks | Confirm the replay release is healthy on Render and finish production Chrome verification of apply, refresh and saved-tariff savings. Verify that a backend push triggers Render automatically. Enable and verify OCR on deployed PNG, JPEG and scanned PDF fixtures. Recheck the Settings empty state after Setup and verify password-reset email delivery. |
+| Production checks | Verify the broader hosted release, including the casework migration and technician flow, blueprint import, all Twin modes, and approval of schedule, capacity and relocation plans. Verify that a backend push triggers Render automatically. Enable and verify OCR on deployed PNG, JPEG and scanned PDF fixtures. Recheck the Settings empty state after Setup and verify password-reset email delivery. |
 | Signed-in workspace | Site technician membership and assigned-case access are available locally. Broader organization roles, shared run selection and multi-site administration remain open. Setup and Settings include blueprint import and editable room outlines. |
-| Monitoring and intelligence | Add location and multi-day filters, queryable multi-location history, longer forecasts, gradual anomaly detection, and broader NILM and fingerprint evaluation. Validate accuracy against labeled or measured data where available. |
+| Monitoring and intelligence | Extend bounded room history to richer location and multi-day queries. Add signed-in forecast limit alerts and alert preferences. Expand measured validation beyond the household submetering benchmark and synthetic demand forecasts. |
 | Investigation and simulation | Signed-in incident lifecycle and technician feedback passed local acceptance. Add Lab reset, more event types, generalized baseline comparisons, and scenario evaluation metrics. |
 | Digital Twin and optimization | Local acceptance is recorded below. Verify blueprint parsing, paired replay, least-disruptive budgeting and application of plans in the deployed environment. |
 | Billing and accountability | Use the saved site tariff on Overview, add consolidated signed-in savings reports, configured utility charges, historical bill comparison and durable bill storage. Measured outcome verification remains open. |
