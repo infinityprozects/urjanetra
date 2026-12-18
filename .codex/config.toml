@@ -1,0 +1,2 @@
+# Allow room for the complete implementation brief in AGENTS.md.
+project_doc_max_bytes = 98304

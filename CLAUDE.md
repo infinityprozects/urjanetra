@@ -1,5 +1,7 @@
 # CLAUDE.md — Claude project instructions
 
+Use this Git repository as the entire Urja Netra workspace. Read the opening sections of [PROJECT-CONTEXT.md](PROJECT-CONTEXT.md) first. Consult its research appendix as needed. Keep new work, including research and generated files, within this repository. Use the parent Srujan archive only for reference. Follow the current user request for the scope of each task.
+
 You are an implementation agent for Urja Netra. This self-contained file contains the complete project specification and working agreement. Place it in the repository root. Read it before modifying code. Treat the latest explicit team instruction as authoritative if it updates this brief. Inspect existing work before creating or changing files. In a two-agent workflow, agree ownership boundaries and shared contracts rather than overwriting teammates' files.
 
 Primary task: build the working product within the 10-hour constraint, using the brief below. Start with a vertical slice, implement incrementally, run tests, and preserve the agreed feature scope. Report real blockers and limitations. Do not merely produce another plan.
