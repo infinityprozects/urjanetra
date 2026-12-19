@@ -1,27 +1,30 @@
 "use client";
 
+import {useState} from "react";
+import AllocationMap from "./allocation-map";
 import Link from "next/link";
 import { supplyNumber as number, supplyTime, useSupplyCut } from "../use-supply-cut";
 
 export default function RationingView({ cutId }: { cutId?: string }) {
   const { cut, error, retry } = useSupplyCut(cutId);
   const plan = cut?.plan;
+  const [slot,setSlot]=useState(0),[room,select]=useState("");
   return (
     <main id="main-content">
-      <div className="page-heading">
-        <div><h1>Power rationing</h1><p>Protect campus standby loads and schedule activities within the available power.</p></div>
+      <div className="allocation-work"><aside className="allocation-constraints"><h2>Constraints</h2>
+        <div><p>Protect campus standby loads and schedule activities within the available power.</p></div>
         <div className="twin-orbit">
           <Link className="button" href="/workspace/lab?scope=demo">Configure in Lab</Link>
           <Link className="button" href="/workspace/optimization?view=budget&scope=demo">Reverse budgeting</Link>
           <Link className="button" href="/workspace/optimization?scope=demo">Corrective replays</Link>
         </div>
-      </div>
+      </aside><div className="allocation-result"><h2>Proposed allocation</h2>
       {error && <p role="alert">{error} <button onClick={retry}>Retry</button></p>}
       {cut === undefined && !error && <p role="status">Loading supply cut…</p>}
       {cut === null && <p>{cutId ? "This supply cut is unavailable in this run." : "Schedule a campus supply cut in Simulation Lab to calculate a plan."}</p>}
       {cut && plan && (
         <section>
-          <h2>{plan.feasible ? "Feasible plan" : "Infeasible plan"}</h2>
+<span className="case-badge">{plan.feasible ? "Feasible" : "Infeasible"}</span>
           <p>Starts {supplyTime.format(new Date(cut.starts_at))} IST · 60-minute cut · Full supply assumed after restoration</p>
           <dl className="metrics">
             <div><dt>Available power</dt><dd>{number.format(plan.capacity_kw)} kW</dd></div>
@@ -32,6 +35,11 @@ export default function RationingView({ cutId }: { cutId?: string }) {
           <p>Standby reserved in every slot: {plan.protected_loads.map((load) => `${load.room_name} ${number.format(load.kw)} kW`).join(", ")}.</p>
           {plan.feasible ? (
             <>
+              <label>Compare interval <select value={slot} onChange={e=>setSlot(Number(e.target.value))}>{plan.baseline_slots_kw.map((_,i)=><option key={i} value={i}>{i*15}–{(i+1)*15} min</option>)}</select></label>
+              <div className="allocation-pair">{[plan.baseline,plan.proposed].map((activities,i)=><AllocationMap key={i} title={i?"Proposed":"Current"} selected={room} choose={select} rooms={plan.protected_loads.map(load=>{
+                const active=activities.filter(a=>a.room_name===load.room_name && a.start_min<=slot*15 && a.end_min>slot*15);
+                return {id:load.room_name,name:load.room_name,kw:load.kw+active.reduce((s,a)=>s+a.load_kw,0),changed:active.some(a=>plan.proposed.some(p=>p.activity===a.activity&&plan.baseline.some(b=>b.activity===a.activity&&(p.start_min!==b.start_min||p.room_id!==b.room_id))))};
+              })}/>)}</div>
               <p>{plan.completed_during_cut} of {plan.baseline.length} activities finish during the cut. All meet their deadlines, including any work deferred until power is restored.</p>
               <Link className="button button-primary" href={{ pathname: "/workspace/twin", query: { view: "rationing", cut: cut.id } }}>Show proposed move in 3D</Link>
             </>
@@ -67,6 +75,6 @@ export default function RationingView({ cutId }: { cutId?: string }) {
           <p>This is a planning preview for the campus exercise. Room moves and deferred activities are proposed for simulation only.</p>
         </section>
       )}
-    </main>
+    </div></div></main>
   );
 }

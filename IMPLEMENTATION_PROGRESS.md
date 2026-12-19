@@ -4,6 +4,8 @@ The deployed prototype has 11 pages and uses Vercel, FastAPI on Render, and Supa
 
 ## Latest local verification
 
+The 19 December Earth & Circuit redesign covers all 11 product routes. The landing page, account screens and workspace share the URJAनेत्र wordmark. The verification log below records which redesigned flows were exercised locally.
+
 - The site workflow includes room forecasts, matched historical comparisons, reviewed blueprint outlines, multi-room budget and capacity approvals, saved-tariff billing and authenticated technician assignments. The local API suite passed all 76 tests. Apply the account casework migration for technician history in a new environment.
 - The [UI/UX audit](UI_UX_AUDIT.md) covers 11 product pages at 1440px and 390px. UI and UX each scored 6/10. Priority improvements include mobile navigation, first-use planning and focused room editing.
 - The [landing design guide](LANDING_DESIGN.md) documents four alternatives at `/concepts` alongside the current homepage at `/`. Chrome verified all four at both widths, including meter selection, the tariff slider, the capacity comparison and primary destinations. The production web build passed with the gallery and all four routes.
@@ -26,7 +28,7 @@ The deployed prototype has 11 pages and uses Vercel, FastAPI on Render, and Supa
 - [x] F04 Reverse budgeting and scheduling (local). The site planner jointly searches five-minute delays of complete operating windows, preserves order and duration, and minimizes total delay for the target. It reports the lowest attainable bill and shortfall if the target is unreachable. The decision horizon is one forecast day with up to six hours of delay per window.
 - [x] F05 Evidence-based investigations (signed-in local acceptance). After-hours demand and rising operating demand produce run-scoped cases with readings, ranked hypotheses, action checks, simulated replay, named assignment, technician findings and versioned closure or reopening. The public campus walkthrough retains its after-hours case and task.
 - [ ] F06 Virtual smart meters. Four presets and signed-in sites support persisted clocks, five-minute readings and bounded historical queries. Shared organization runs and multi-location history remain open.
-- [ ] F07 Live dashboard. Current power, daily energy, estimated cost, peak and room readings work. Overview displays the same signed-in run ID and virtual clock as the Lab. Multi-day and room-scoped history, forecast, alerts and filters remain.
+- [ ] F07 Live dashboard. Current power, daily energy, estimated cost, peak and room readings work. Overview displays the same signed-in run ID and virtual clock as the Lab. Overview now charts hourly demand and near-term forecasts, lists recent alerts and approved changes, and switches data sources. Broader history and room filters remain open.
 - [ ] F08 Forecasting. Hourly forecasts, 7/30-day outlooks and chronological baseline comparisons are available. Measured building-demand validation remains open.
 - [ ] F09 Smart alerts. After-hours and rising-demand cases support detection, assignment and closure. Campus forecasts flag predicted breaches. Broader site alert preferences and predicted-limit coverage remain open.
 - [ ] F10 Dynamic billing and recommendations. Billing and Reverse Budgeting share monthly readings and the same regular tariff and optional reduced-rate window. Tariffs save to the signed-in site or to the demo browser. Overview and the investigation preview still use the fixed demo rate. Utility charges and broader recommendations remain.
@@ -36,9 +38,9 @@ The deployed prototype has 11 pages and uses Vercel, FastAPI on Render, and Supa
 
 ## Page status
 
-- [ ] Landing `/` â€” Try Demo opens Simulation Lab. Full product landing remains.
+- [x] Landing `/` â€” Responsive architectural hero, sign-in, setup, demo and four sector entry links. Local desktop and mobile layout checks passed.
 - [ ] Authentication `/auth` â€” Supabase email sign-up, sign-in, sign-out and recovery. Production password sign-in and account site access passed in Chrome. Password-reset email delivery remains unverified.
-- [ ] Setup `/setup` â€” three-step preset setup, editable room and equipment groups, and a configured site dashboard. The site profile now saves to the signed-in account. An explicit browser-draft import remains available. Blueprint setup remains.
+- [ ] Setup `/setup` â€” three-step preset setup, editable room and equipment groups, and a configured site dashboard. The site profile now saves to the signed-in account. An explicit browser-draft import remains available. Setup includes blueprint review, suggested placements and an editable floor preview keyed to the saved rooms.
 - [ ] Overview `/workspace` â€” automatically polls the signed-in site run shared with Lab, the separate campus demo run or a selected sector preset. Broader history and filters remain.
 - [x] Digital Twin `/workspace/twin` (local). Past, present, forecast, optimized future, corrective replay, live saved layouts and blueprint polygon review passed locally. Setup and Settings share the room layout editor. The hosted release still needs verification.
 - [x] Energy Intelligence `/workspace/intelligence` (local page acceptance). Consumption, submetering, fingerprints, forecasting and model performance were exercised for site and campus data. Forecast evaluation is on simulated demand. The measured household benchmark evaluates submetering on three circuits; broader measured forecast and sector validation remain open.
@@ -73,6 +75,18 @@ Keep the server-side Next.js proxy, one FastAPI service and one Supabase project
 - [x] Shared navigation connects the first four website pages. Overview reads the current Lab session by default and still offers all four presets. Open the [local website](http://127.0.0.1:3000/) or follow the [README walkthrough](README.md#enable-simulation-lab).
 
 ## Verification log
+
+### 19 December 2026 · Earth & Circuit UI
+
+| Area | Implementation and local checks |
+| --- | --- |
+| Landing, Authentication, Setup | Responsive hero, split sign-in form and three-step room editor. Chrome checks covered desktop and mobile layouts, authentication mode switching, room and equipment edits, overlapping-window validation, floor placement and dashboard launch. Setup used an isolated account fixture. |
+| Overview and Simulation Lab | Overview shows source-aware KPIs, hourly actuals and forecasts, alerts and approvals. Browser checks covered preset switching and a paused campus run. Lab now groups the virtual clock, speed controls, scenario form and event queue. |
+| Billing and Settings | Billing groups estimates, tariffs, CSV export, forensics and savings. Settings separates site identity, equipment and floor editing, with grid-based placement tools and blueprint review. Both routes passed TypeScript and local HTTP checks. |
+| Energy Intelligence and Digital Twin | Fingerprints compares group estimates with matched normal and prior-day profiles. The live Twin builds the scene from saved footprints, with a labeled schematic fallback, room selection and interval history. Local checks covered the intelligence tabs and room inspector. |
+| Optimization and Investigations | Rationing pairs constraints with current and proposed room models. Investigations places the searchable queue, evidence readings and corrective actions side by side. Chrome checks covered the allocation entry, queue search and correction preview using a sample alert. |
+
+The final frontend typecheck passed. Hosted verification of this redesign, password-reset email delivery, and end-to-end retesting of signed-in approvals and assignments remain open.
 
 - Python simulator tests passed for deterministic reconciliation across all four sectors, interval energy arithmetic and the India midnight boundary.
 - Next.js production build and TypeScript checks passed.

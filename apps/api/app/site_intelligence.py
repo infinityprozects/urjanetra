@@ -162,6 +162,12 @@ def analyze(name, sector, inventory, rooms, now, events, shifts):
         threshold = sum(e.standby_kw for e in devices) * 1.08 + max(.05, sum(e.additional_kw for e in devices) * .12)
         previous = [v[i] for v in previous_estimates]
         groups.append({"name": group_name, "previous": pattern(previous, threshold), "previous_kwh": sum(previous) / 12, "kw": values[-1], "mae": errors[i][0], "p90": errors[i][1],
+                       "latest_normal_kw": norm[-1],
+                       "profile": [{"start": timestamp(cutoff - DAY + j),
+                                    "kw": sum(values[j:j + 12]) / 12,
+                                    "normal_kw": sum(norm[j:j + 12]) / 12,
+                                    "previous_kw": sum(previous[j:j + 12]) / 12}
+                                   for j in range(0, DAY, 12)],
                        "energy_kwh": sum(values) / 12, "normal_kwh": sum(norm) / 12,
                        "threshold_kw": threshold, "observed": pattern(values, threshold), "normal": pattern(norm, threshold)})
     streak = longest = 0

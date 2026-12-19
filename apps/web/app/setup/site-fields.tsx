@@ -1,6 +1,62 @@
+import styles from "./setup.module.css";
+import { Monitor, Snowflake, Lightbulb, Pencil, Plus, Trash2, Plug } from "lucide-react";
 import type { Equipment, Presets, Site, SiteRoom } from "./site-config";
 
 const newDevice = (): Equipment => ({ name: "", standby_kw: 0, additional_kw: 0 });
+
+export function newRoom(): SiteRoom {
+  return { id: crypto.randomUUID(), name: "", schedule_from: null, equipment: [newDevice()] };
+}
+
+function EquipmentGroups({ room, standbyOnly, compact, change }: {
+  room: SiteRoom;
+  standbyOnly: boolean;
+  compact: boolean;
+  change: (equipment: Equipment[]) => void;
+}) {
+  function update(index: number, patch: Partial<Equipment>) {
+    change(room.equipment.map((item, i) => i === index ? { ...item, ...patch } : item));
+  }
+
+  const fields = room.equipment.map((device, index) => {
+    const Icon = /light/i.test(device.name) ? Lightbulb : /air condition|^ac$/i.test(device.name) ? Snowflake :
+      /computer/i.test(device.name) ? Monitor : Plug;
+    return (
+      <div className={compact ? styles.equipment : "setup-equipment"} key={index}>
+        <label>
+          <span>Equipment group</span>{compact && <Icon size={20}/>}
+          <input placeholder="Equipment" required maxLength={80} value={device.name}
+            onChange={event => update(index, { name: event.target.value })} />
+        </label>
+        {(["standby_kw", "additional_kw"] as const).map(field => (
+          <label key={field}>
+            <span>{field === "standby_kw" ? "Standby (kW)" : "Additional (kW)"}</span>
+            <input type="number" min="0" max={field === "additional_kw" && standbyOnly ? 0 : 1000}
+              step="0.001" required value={device[field]}
+              onChange={event => update(index, { [field]: Number(event.target.value) })} />
+          </label>
+        ))}
+        <button type="button" aria-label={`Remove equipment ${device.name || index + 1} from ${room.name}`}
+          onClick={() => change(room.equipment.filter((_, i) => i !== index))}>
+          {compact ? <Trash2 size={18}/> : "Remove"}
+        </button>
+      </div>
+    );
+  });
+
+  if (!compact) return fields;
+  return (
+    <details className={styles.devices} open onInvalidCapture={event => { event.currentTarget.open = true; }}>
+      <summary>Equipment</summary>
+      <div className="equipment-heading" aria-hidden="true">
+        <span>Equipment</span><span>Standby (kW)</span><span>Added (kW)</span>
+      </div>
+      {fields}
+      <button className="outline" type="button" disabled={room.equipment.length >= 16}
+        onClick={() => change([...room.equipment, newDevice()])}><Plus size={18}/>Add equipment</button>
+    </details>
+  );
+}
 
 export function SiteDetails({ site, onChange, disabled }: {
   site: Site; onChange: (update: Partial<Site>) => void; disabled?: boolean;
@@ -13,7 +69,8 @@ export function SiteDetails({ site, onChange, disabled }: {
   );
 }
 
-export function RoomFields({ site, presets, busy, onChange }: {
+export function RoomFields({ site, presets, busy, onChange, selected }: {
+  selected?: string;
   site: Site; presets: Presets; busy: boolean; onChange: (rooms: SiteRoom[]) => void;
 }) {
   function changeRoom(index: number, update: Partial<SiteRoom>) {
@@ -23,12 +80,13 @@ export function RoomFields({ site, presets, busy, onChange }: {
   return (
     <>
       {site.rooms.map((room, index) => {
+        if (selected && room.id !== selected) return null;
         const schedule = presets[site.sector].rooms.find((item) => item.schedule_from === room.schedule_from);
         return (
           <fieldset className="setup-room" key={room.id} disabled={busy}>
             <legend>{room.name.trim() || `Room ${index + 1}`}</legend>
             <div className="setup-fields">
-              <label>Room name<input required maxLength={80} value={room.name} onChange={(event) => changeRoom(index, { name: event.target.value })} /></label>
+              <label><span>Room name</span>{selected && <Pencil size={20}/>}<input placeholder="Room name" required maxLength={80} value={room.name} onChange={(event) => changeRoom(index, { name: event.target.value })} /></label>
               <label>Operating schedule<select value={room.operating_windows ? "custom" : room.schedule_from ?? ""} onChange={(event) => {
                 const choice = event.target.value;
                 changeRoom(index, choice === "custom" ? { operating_windows: [["09:00", "17:00"]] } : { schedule_from: choice || null, operating_windows: null });
@@ -57,31 +115,18 @@ export function RoomFields({ site, presets, busy, onChange }: {
                 })}>Add time window</button>
               </div>
             )}
-            {room.equipment.map((device, i) => (
-              <div className="setup-equipment" key={i}>
-                <label>Equipment group<input required maxLength={80} value={device.name} onChange={(event) => {
-                  const name = event.target.value;
-                  changeRoom(index, { equipment: room.equipment.map((item, d) => d === i ? { ...item, name } : item) });
-                }} /></label>
-                {(["standby_kw", "additional_kw"] as const).map((field) => (
-                  <label key={field}>{field === "standby_kw" ? "Standby (kW)" : "Additional (kW)"}
-                    <input type="number" min="0" max={field === "additional_kw" && !room.operating_windows && schedule?.schedule_label === "Standby only" ? 0 : 1000} step="0.001" required value={device[field]}
-                      onChange={(event) => { const value = Number(event.target.value); changeRoom(index, { equipment: room.equipment.map((item, d) => d === i ? { ...item, [field]: value } : item) }); }} />
-                  </label>
-                ))}
-                <button type="button" aria-label={`Remove equipment ${device.name || i + 1} from ${room.name}`} onClick={() => changeRoom(index, { equipment: room.equipment.filter((_, d) => d !== i) })}>Remove</button>
-              </div>
-            ))}
+            <EquipmentGroups room={room} compact={!!selected}
+              standbyOnly={!room.operating_windows && schedule?.schedule_label === "Standby only"}
+              change={equipment => changeRoom(index, { equipment })} />
             <div className="twin-orbit">
-              <button type="button" disabled={room.equipment.length >= 16} onClick={() => changeRoom(index, { equipment: [...room.equipment, newDevice()] })}>Add equipment</button>
+              {!selected && <button type="button" disabled={room.equipment.length >= 16}
+                onClick={() => changeRoom(index, { equipment: [...room.equipment, newDevice()] })}>Add equipment</button>}
               <button type="button" disabled={site.rooms.length <= 1} onClick={() => onChange(site.rooms.filter((_, i) => i !== index))}>Remove room</button>
             </div>
           </fieldset>
         );
       })}
-      <button type="button" disabled={busy || site.rooms.length >= 16} onClick={() => onChange([...site.rooms, {
-        id: crypto.randomUUID(), name: "", schedule_from: null, equipment: [newDevice()],
-      }])}>Add room</button>
+      {!selected && <button type="button" disabled={busy || site.rooms.length >= 16} onClick={() => onChange([...site.rooms, newRoom()])}>Add room</button>}
     </>
   );
 }

@@ -31,9 +31,9 @@ export function SavedOutline({value,apply}:{value:Footprint;apply:(f:Footprint)=
     {error && <p role="alert">{error}</p>}</details>;
 }
 
-export default function BlueprintEditor({rooms,token,change}:{rooms:SiteRoom[];token:string;change:(id:string,f:Footprint)=>void}) {
+export default function BlueprintEditor({rooms,token,change,selectedRoom}:{selectedRoom?:SiteRoom;rooms:SiteRoom[];token:string;change:(id:string,f:Footprint)=>void}) {
   const [file,setFile]=useState<File>(),[sheet,setSheet]=useState<Sheet>(),[page,setPage]=useState(1);
-  const [id,setId]=useState(rooms[0]?.id ?? ""),[floor,setFloor]=useState(1),[metres,setMetres]=useState("");
+  const [id,setId]=useState(selectedRoom?.id ?? rooms[0]?.id ?? ""),[floor,setFloor]=useState(selectedRoom?.footprint?.floor ?? 1),[metres,setMetres]=useState("");
   const [text,setText]=useState(""),[index,setIndex]=useState(-1),[busy,setBusy]=useState(false),[error,setError]=useState(""),[message,setMessage]=useState("");
   let vertices:Point[]=[];try{vertices=decode(text);}catch{}
   async function read(input:File|undefined,n:number) {
@@ -57,7 +57,7 @@ export default function BlueprintEditor({rooms,token,change}:{rooms:SiteRoom[];t
       change(id,footprint(snapped,floor));setError("");setMessage("Outline added to the site draft. Save changes to use it in the Twin.");
     }catch(e){setError((e as Error).message);}
   }
-  return <details><summary>Import blueprint</summary><fieldset disabled={busy}><legend>Review a floor plan</legend>
+  return <details open={selectedRoom ? true : undefined}><summary>Import blueprint</summary><fieldset disabled={busy}><legend>Review a floor plan</legend>
     <label>Blueprint image or PDF <input type="file" accept="image/png,image/jpeg,application/pdf" onChange={e=>void read(e.target.files?.[0],1)}/></label>
     {busy && <p role="status">Reading floor plan…</p>}
     {sheet && <>{sheet.pages>1 && <label>PDF page <select value={page} onChange={e=>void read(file,Number(e.target.value))}>{Array.from({length:sheet.pages},(_,i)=><option key={i}>{i+1}</option>)}</select></label>}

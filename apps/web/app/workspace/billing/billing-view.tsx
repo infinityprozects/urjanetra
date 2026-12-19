@@ -100,6 +100,8 @@ function BillEstimate({ asOf, savedSite, onSaveSite, token }: {
 }) {
   const { tariff: demoTariff, update } = useDemoTariff();
   const [site, setSite] = useState(savedSite);
+  const [tab,setTab]=useState("Billing");
+  useEffect(()=>{function sync(){if(location.hash==="#verified-savings")setTab("Savings");else if(location.hash==="#bill-review")setTab("Bill Forensics");}sync();window.addEventListener("hashchange",sync);return ()=>window.removeEventListener("hashchange",sync);},[]);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const tariff = site ? site.tariff ?? defaultSiteTariff : demoTariff;
@@ -164,13 +166,16 @@ function BillEstimate({ asOf, savedSite, onSaveSite, token }: {
 
   return (
     <main id="main-content">
+      <header className="work-context"><strong>{site?.name ?? "Campus demo"}</strong> · Simulated site{bill&&<time>{dateTime.format(new Date(bill.as_of_ts))} IST</time>}</header>
       <div className="page-heading">
-        <div><h1>Billing &amp; Reports</h1><p>{site ? site.name : "Campus demo"} · Simulated monthly electricity costs.</p></div>
-        <Link className="button" href={{ pathname: "/workspace/optimization", query: { view: "budget", scope: site ? "site" : "demo", ...(bill ? { as_of: bill.as_of } : {}) } }}>Open Reverse Budgeting</Link>
+        <div><h1>Billing &amp; Reports</h1></div>
+        <Link className="button" href={{ pathname: "/workspace/optimization", query: { view: "budget", scope: site ? "site" : "demo", ...(bill ? { as_of: bill.as_of } : {}) } }}>Reverse budgeting →</Link>
+        {bill && <a className="action primary" href={`data:text/csv;charset=utf-8,${encodeURIComponent(csv)}`} download={`urja-netra-bill-${bill.month.slice(0,7)}.csv`}>Export CSV</a>}
       </div>
       {site && <p><Link href="/workspace/billing?scope=demo">Open campus demo billing</Link></p>}
-      <section aria-labelledby="monthly-bill">
-        <h2 id="monthly-bill">{bill ? monthName.format(new Date(bill.month)) : "Monthly bill"}</h2>
+      <nav className="work-tabs" aria-label="Report sections">{["Billing","Bill Forensics","Savings"].map(name=><button key={name} aria-pressed={tab===name} onClick={()=>setTab(name)}>{name}</button>)}</nav>
+      <div hidden={tab!=="Billing"}><div className="bill-columns"><section aria-labelledby="monthly-bill">
+        <h2 id="monthly-bill">Monthly estimate</h2>
         {bill === undefined && <p role="status">Calculating the simulated bill…</p>}
         {error && <p role="alert">{error}</p>}
         {bill === null && !error && <p><Link href="/workspace/lab?scope=demo">Start a campus demo run</Link> to see the bill estimate.</p>}
@@ -183,15 +188,15 @@ function BillEstimate({ asOf, savedSite, onSaveSite, token }: {
               <div><dt>Projected month-end cost</dt><dd>₹{money.format(bill.month_end.cost_inr)}</dd></div>
             </dl>
             {bill.before_approvals && <p>Before approved shifts: ₹{money.format(bill.before_approvals.cost_inr)} · Projected savings from approved shifts: ₹{money.format(bill.schedule_savings_inr ?? 0)}</p>}
+            <div className="bill-bars"><h2>Consumption &amp; cost</h2><small>{monthName.format(new Date(bill.month))} · Simulated energy (kWh)</small>{rows.slice(0,-1).map(([label,c])=><div key={label}><span>{label}</span><b>{energy.format(c.kwh)} kWh</b><meter aria-label={label+" energy"} min={0} max={bill.month_end.kwh||1} value={c.kwh}/></div>)}</div>
             <table>
-              <caption>Monthly bill estimate</caption>
+              <caption>Charge breakdown</caption>
               <thead><tr><th scope="col">Component</th><th scope="col">Energy (kWh)</th><th scope="col">Estimated cost</th></tr></thead>
               <tbody>{rows.map(([label, charge]) => (
                 <tr key={label}><th scope="row">{label}</th><td>{energy.format(charge.kwh)}</td><td>₹{money.format(charge.cost_inr)}</td></tr>
               ))}</tbody>
             </table>
             <p>{site ? "Completed intervals follow the site simulation clock, including room events and approved shifts. Future intervals use the room forecast model and the approved operating windows." : `The projection adds three planned activities on ${bill.workdays} remaining weekdays.`} The tariff applies to the entire simulated month. Estimates exclude taxes and other utility charges.</p>
-            <a className="button" href={`data:text/csv;charset=utf-8,${encodeURIComponent(csv)}`} download={`urja-netra-bill-${bill.month.slice(0, 7)}.csv`}>Export bill summary (CSV)</a>
           </>
         )}
       </section>
@@ -201,8 +206,10 @@ function BillEstimate({ asOf, savedSite, onSaveSite, token }: {
         {saveError && <p role="alert">{saveError}</p>}
         <TariffForm key={tariffKey} tariff={tariff} saving={saving} onSave={(next) => void saveTariff(next)} />
       </section>
-      <BillReview />
-      {site ? <p><Link href="/workspace/billing?scope=demo#verified-savings">View campus demo savings</Link></p> : <VerifiedSavings />}
+      </div></div>
+      <div hidden={tab!=="Bill Forensics"}><BillReview /></div>
+      <div hidden={tab!=="Savings"}>
+      {site ? <p><Link href="/workspace/billing?scope=demo#verified-savings">View campus demo savings</Link></p> : <VerifiedSavings />}</div>
     </main>
   );
 }

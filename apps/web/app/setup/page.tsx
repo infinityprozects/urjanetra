@@ -7,22 +7,32 @@ import { loadSite, sectors, siteSnapshot, type Presets, type Sector, type Site }
 import { useAccount, readAccountSite, writeAccountSite } from "../auth/account";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import LayoutEditor from "../workspace/settings/layout-editor";
-import { RoomFields, SiteDetails } from "./site-fields";
+import { Check, LogOut } from "lucide-react";
+import Brand from "../brand";
+import Rooms from "./rooms";
+import styles from "./setup.module.css";
+import { SiteDetails } from "./site-fields";
 
 export default function Setup() {
   const { client, session, error } = useAccount();
-  if (client && session) return <SiteEditor key={session.user.id} client={client} userId={session.user.id} />;
   return (
-    <main id="main-content">
-      <h1>Organization Setup</h1>
-      {!error && session === undefined ? <p role="status">Checking sign-in…</p> : (
-        <>
-          {error && <p role="alert">{error}</p>}
-          <p>Sign in to save your site and reopen it on another device.</p>
-          <div className="twin-orbit"><Link className="button button-primary" href="/auth">Sign in or create an account</Link><Link className="button" href="/workspace/lab?scope=demo">Try Demo</Link></div>
-        </>
-      )}
+    <main id="main-content" className={`earth ${styles.setup}`}>
+      <header className={styles.top}>
+        <Brand /><span>Organization Setup</span>
+        <Link className="action" href={session ? "/workspace" : "/"}><LogOut size={19}/>Exit setup</Link>
+      </header>
+      {client && session ? <SiteEditor key={session.user.id} client={client} userId={session.user.id} /> :
+        <div className={styles.gate}>
+          <h1>Organization Setup</h1>
+          {!error && session === undefined ? <p role="status">Checking sign-in…</p> : <>
+            {error && <p role="alert">{error}</p>}
+            <p>Sign in to save your site and reopen it on another device.</p>
+            <div className="twin-orbit">
+              <Link className="action primary" href="/auth">Sign in or create an account</Link>
+              <Link className="action" href="/workspace/lab?scope=demo">Try demo</Link>
+            </div>
+          </>}
+        </div>}
     </main>
   );
 }
@@ -32,7 +42,6 @@ function SiteEditor({ client, userId }: { client: SupabaseClient; userId: string
   const [site, setSite] = useState<Site>({ name: "", location: "", sector: "education", rooms: [] });
   const [presets, setPresets] = useState<Presets>();
   const [step, setStep] = useState(0);
-  const [editing, setEditing] = useState(false);
   const [previousSite, setPreviousSite] = useState<Site>();
   const [busy, setBusy] = useState(false);
   const [presetError, setPresetError] = useState("");
@@ -46,7 +55,7 @@ function SiteEditor({ client, userId }: { client: SupabaseClient; userId: string
     const controller = new AbortController();
     readAccountSite(client, userId, controller.signal).then((saved) => {
       if (controller.signal.aborted) return;
-      if (saved) { setSite(saved); setPreviousSite(saved); setEditing(true); }
+      if (saved) { setSite(saved); setPreviousSite(saved); }
       else setLocalDraft(loadSite());
       setLoaded(true);
     }).catch((failure) => {
@@ -86,6 +95,12 @@ function SiteEditor({ client, userId }: { client: SupabaseClient; userId: string
       setStep(step + 1);
       return;
     }
+    const incomplete = site.rooms.findIndex(room => !room.name.trim() || room.equipment.some(device => !device.name.trim()));
+    if (incomplete >= 0) {
+      const room = site.rooms[incomplete];
+      setError(`Complete the room and equipment names in ${room.name.trim() || "Room " + (incomplete + 1)}.`);
+      return;
+    }
     setBusy(true);
     try {
       const clean = { ...site, name: site.name.trim(), location: site.location.trim() };
@@ -98,27 +113,36 @@ function SiteEditor({ client, userId }: { client: SupabaseClient; userId: string
     }
   }
 
-  const names = ["Site details", "Sector preset", "Rooms and equipment"];
+  const names = ["Site details", "Sector preset", "Rooms & layout"];
+  const headings = [previousSite ? "Review your site." : "Tell us about your site.", "Choose a sector preset.", "Make this site yours."];
+  const instructions = [
+    previousSite ? `Editing ${previousSite.name}. Your saved site updates when you launch the dashboard.` : "Name your simulated site and add its location.",
+    "Choose a starting set of rooms and equipment. Preset schedules use India Standard Time.",
+    "Add rooms, set their operating schedule and key equipment, and define the floor layout for your simulation.",
+  ];
 
   return (
-    <main id="main-content">
-      <h1>Organization Setup</h1>
-      <p>Configure a simulated site. Your saved site follows your account.</p>
+    <>
       {loadError && <p role="alert">{loadError} <button type="button" onClick={() => { setLoadError(""); setPresetError(""); setRetry((value) => value + 1); }}>Retry</button></p>}
       {!loaded && !loadError && <p role="status">Loading your saved site…</p>}
       {loaded && <>
-      {localDraft && step === 0 && <button type="button" onClick={() => { setSite(localDraft); setLocalDraft(null); }}>Use previous browser setup as a draft</button>}
-      <ol className="setup-steps" aria-label="Setup steps">
-        {names.map((name, index) => <li key={name} aria-current={step === index ? "step" : undefined}>{name}</li>)}
+      <ol className={styles.steps} aria-label="Setup steps">
+        {names.map((name, index) => <li key={name} aria-current={step === index ? "step" : undefined} data-done={index < step}>
+          <span>{index < step ? <Check /> : index + 1}</span>
+          <strong>{index < step && `${index + 1}  `}{name}</strong>
+        </li>)}
       </ol>
-      <form onSubmit={(event) => { event.preventDefault(); void next(); }}>
-        <h2>{names[step]}</h2>
-        {step === 0 && (
+      <form className={styles.form} onSubmit={(event) => { event.preventDefault(); if (!busy) void next(); }}>
+        <div className={styles.lead}>
+          <h1>{headings[step]}</h1>
+          <p>{instructions[step]}</p>
+        </div>
+        {step === 0 && <div className={styles.details}>
           <SiteDetails site={site} onChange={(update) => setSite({ ...site, ...update })} />
-        )}
+          {localDraft && <button type="button" onClick={() => { setSite(localDraft); setLocalDraft(null); }}>Use previous browser setup as a draft</button>}
+        </div>}
         {step === 1 && (
           <>
-            <p>Preset schedules use India Standard Time. The location labels your site.</p>
             {!presets && !presetError && <p role="status">Loading sector presets…</p>}
             {presetError && <p role="alert">{presetError} <button type="button" onClick={() => { setPresetError(""); setRetry((value) => value + 1); }}>Retry</button></p>}
             {presets && (
@@ -132,24 +156,18 @@ function SiteEditor({ client, userId }: { client: SupabaseClient; userId: string
                 ))}
               </div>
             )}
-            {editing && <p>Changing the sector replaces the rooms in this draft. Your saved site updates at launch.</p>}
+            {site.rooms.length > 0 && <p>Changing the sector replaces the rooms in this draft. Your saved site updates at launch.</p>}
           </>
         )}
-        {step === 2 && presets && (
-          <>
-            <p>{site.name} · {site.location} · {sectors[site.sector]}. Standby runs continuously. Additional load runs during the selected schedule.</p>
-            <RoomFields site={site} presets={presets} busy={busy} onChange={(rooms) => setSite({ ...site, rooms })} />
-            <LayoutEditor rooms={site.rooms} busy={busy} onChange={rooms=>setSite({...site,rooms})} />
-          </>
-        )}
-        {error && <p role="alert">{error}</p>}
-        <div className="twin-orbit setup-actions">
+        {step === 2 && presets && <Rooms site={site} presets={presets} busy={busy} onChange={rooms => setSite({ ...site, rooms })} />}
+        <footer className={styles.footer}>
+          {error && <p role="alert">{error}</p>}
+          <div>{site.name || "Site details"}{step > 0 && ` · ${sectors[site.sector]}`}{step === 2 && ` · ${site.rooms.length} ${site.rooms.length === 1 ? "room" : "rooms"}`}</div>
           {step > 0 && <button type="button" disabled={busy} onClick={() => { setError(""); setStep(step - 1); }}>Back</button>}
-          <button className="button-primary" disabled={busy || (step === 1 && !presets)} type="submit">{busy ? "Launching…" : step === 2 ? "Launch dashboard" : "Continue"}</button>
-          <Link className="button" href="/workspace/lab?scope=demo">Try Demo</Link>
-        </div>
+          <button className="primary" disabled={busy || (step === 1 && !presets)} type="submit">{busy ? "Launching…" : step === 2 ? "Launch dashboard" : "Continue"}</button>
+        </footer>
       </form>
       </>}
-    </main>
+    </>
   );
 }

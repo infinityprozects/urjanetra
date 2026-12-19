@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Brand from "./brand";
 import styles from "./landing.module.css";
 
 const sectors = [
@@ -13,9 +14,7 @@ export default function Landing() {
     <div className={styles.landing}>
       <div className={styles.stage}>
         <header className={styles.header}>
-          <Link className={styles.wordmark} href="/" aria-label="Urja Netra home">
-            <span className={styles.symbol} aria-hidden="true" />Urja Netra
-          </Link>
+          <Brand className={styles.wordmark} />
           <span className={styles.rule} aria-hidden="true" />
           <nav aria-label="Main navigation">
             <Link href="/workspace">Platform</Link>

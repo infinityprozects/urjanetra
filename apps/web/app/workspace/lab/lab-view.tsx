@@ -51,6 +51,7 @@ function LabRun({ accessToken }: { accessToken?: string }) {
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [roomId, setRoomId] = useState("");
+  const [scenario,setScenario]=useState<SiteLoadAction["action"]>("after_hours_load");
   const clockHour = run ? String(Math.floor((Date.parse(run.snapshot.virtual_ts) + 19800000) / 3600000)) : "";
   const { forecast, error: forecastError, retry: retryForecast } = useDemandForecast(Boolean(run) && !accountRun, clockHour);
   const events = run?.events ?? [];
@@ -125,7 +126,8 @@ function LabRun({ accessToken }: { accessToken?: string }) {
 
   return (
     <main id="main-content">
-      <h1>Simulation Lab</h1>
+      <header className="work-context"><strong>{run?.snapshot.name ?? (accountRun?"My site":"Campus demo")}</strong> · {accountRun?"Simulated site":"Campus simulation"}
+        {run && <time>{formatTime.format(new Date(run.snapshot.virtual_ts))} IST</time>}</header><h1>Simulation Lab</h1>
       {accountRun && <p><Link href="/workspace">Open site Overview</Link> · <Link href="/workspace/lab?scope=demo">Open campus demo</Link></p>}
       {error && (
         <p role="alert">
@@ -143,62 +145,26 @@ function LabRun({ accessToken }: { accessToken?: string }) {
       )}
       {run && (
         <section aria-labelledby="demo-run">
-          <h2 id="demo-run">{run.snapshot.name}</h2>
-          <p>Run <code>{run.id}</code></p>
-          <p>Simulated time · {formatTime.format(new Date(run.snapshot.virtual_ts))} IST</p>
-          <p role="status">{run.running ? "Running" : "Paused"} at {run.speed}×</p>
-          <button disabled={pending} onClick={() => void mutate({ action: run.running ? "pause" : "resume" })}>
-            {run.running ? "Pause" : "Resume"}
-          </button>{" "}
-          <label>Speed{" "}
-            <select disabled={pending} value={run.speed} onChange={(event) => void mutate({ action: "speed", speed: Number(event.target.value) })}>
-              {speeds.map((speed) => <option key={speed} value={speed}>{speed}×</option>)}
-            </select>
-          </label>
-          <dl className="metrics">
-            <div><dt>Current load</dt><dd>{formatNumber.format(run.snapshot.totals.power_kw)} kW</dd></div>
-            <div><dt>Energy today</dt><dd>{formatNumber.format(run.snapshot.totals.energy_today_kwh)} kWh</dd></div>
-          </dl>
-          {accountRun ? (
-            <section aria-labelledby="site-load-title">
-              <h3 id="site-load-title">Room load scenarios</h3>
-              <p>Add a simulated load for 30 minutes in the room’s next unscheduled window. The alert appears after three completed five-minute readings above standby.</p>
-              <form className="forecast-limit-form" onSubmit={(event) => {
-                event.preventDefault();
-                if (roomId) void mutate({ action: "after_hours_load", room_id: roomId });
-              }}>
-                <label htmlFor="site-load-room">Room</label>
-                <select id="site-load-room" value={roomId} required disabled={pending} onChange={(event) => setRoomId(event.target.value)}>
-                  <option value="">Select a room</option>
-                  {run.snapshot.rooms.map((room) => <option key={room.id} value={room.id}>{room.name}</option>)}
-                </select>
-                <button disabled={!roomId || pending}>Schedule after-hours load</button>
-                <button type="button" disabled={!roomId || pending} onClick={() => void mutate({ action: "efficiency_drift", room_id: roomId })}>Simulate rising demand</button>
-              </form>
-              <p>Rising demand develops across six five-minute readings during scheduled use. Compare it against matching weekly readings in Investigations.</p>
-              {events.length > 0 && <ul>{events.map((event) => (
-                <li key={event.id}>{event.room_name} · {event.status} · {formatTime.format(new Date(event.starts_at))} IST</li>
-              ))}</ul>}
-              <p><Link href="/workspace/investigations?scope=site">Open site investigations</Link></p>
-            </section>
-          ) : <>
+          <div className="clock-card"><div className="clock-face"><span id="demo-run">SIMULATION CLOCK</span>
+            <strong>{new Date(run.snapshot.virtual_ts).toLocaleTimeString("en-GB",{timeZone:"Asia/Kolkata"})}</strong>
+            <span>{new Date(run.snapshot.virtual_ts).toLocaleDateString("en-IN",{dateStyle:"medium",timeZone:"Asia/Kolkata"})} · IST</span></div>
+            <div><div className="clock-controls"><b role="status">{run.running?"● Running":"Ⅱ Paused"}</b>
+              <button disabled={pending} onClick={()=>void mutate({action:run.running?"pause":"resume"})}>{run.running?"Pause":"Resume"}</button>
+              <span>Speed</span>{speeds.map(speed=><button key={speed} disabled={pending} aria-pressed={run.speed===speed} onClick={()=>void mutate({action:"speed",speed})}>{speed}×</button>)}</div>
+              <progress aria-label="Elapsed portion of simulated day" max={86400} value={(Date.parse(run.snapshot.virtual_ts)/1000+19800)%86400}/>
+              <dl className="metrics"><div><dt>Current load</dt><dd>{formatNumber.format(run.snapshot.totals.power_kw)} kW</dd></div>
+              <div><dt>Energy today</dt><dd>{formatNumber.format(run.snapshot.totals.energy_today_kwh)} kWh</dd></div></dl></div></div>
+          <div className="lab-columns"><div><h2>Schedule a scenario</h2><div className="scenario">
+            {accountRun ? <label>Room<select value={roomId} disabled={pending} onChange={e=>setRoomId(e.target.value)}><option value="">Select room</option>{run.snapshot.rooms.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select></label>:<strong>Classroom</strong>}
+            {(["after_hours_load","efficiency_drift"] as const).filter(key=>accountRun||key==="after_hours_load").map(key=>
+              <label key={key}><input type="radio" checked={scenario===key} onChange={()=>setScenario(key)}/>{key==="efficiency_drift"?"Simulate rising demand":"Schedule after-hours load"}</label>)}
+            <small>{scenario==="after_hours_load"?"Starts at the next off-hours window and lasts 30 minutes.":"Develops across six scheduled five-minute readings."}</small>
+            <button className="primary" disabled={pending||(accountRun?!roomId:events.some(e=>e.status!=="ended"))} onClick={()=>void mutate(accountRun?{action:scenario,room_id:roomId}:{action:"after_hours_load"})}>Schedule event</button></div></div>
+            <div><h2>Event queue</h2>{events.length===0&&<p>No scheduled events.</p>}{events.map(e=><div className="event" key={e.id}><strong>{e.room_name??"Classroom"} · {e.status}</strong><small>Start · {formatTime.format(new Date(e.starts_at))} IST</small><small>End · {formatTime.format(new Date(e.ends_at))} IST</small></div>)}</div></div>
+          <p><Link href={`/workspace/investigations?scope=${accountRun?"site":"demo"}`}>Open investigations</Link>　·　<Link href={`/workspace/twin?view=live&source=${accountRun?"site":"session"}`}>View live twin</Link></p>
+          <details><summary>Run details</summary><code>{run.id}</code></details>
+          {!accountRun && <>
             <SupplyCutControl revision={run.revision} virtualTime={run.snapshot.virtual_ts} onSaved={() => setRefresh((value) => value + 1)} />
-            <h3>After-hours load</h3>
-            <p>Add a 30-minute load to the classroom at its next unscheduled window. Use 1440× to reach it sooner.</p>
-            <button
-              disabled={pending || events.some((event) => event.status !== "ended")}
-              onClick={() => void mutate({ action: "after_hours_load" })}
-            >Schedule after-hours load</button>
-            {events.length > 0 && (
-              <ul>
-                {events.map((event) => (
-                  <li key={event.id}>
-                    {event.status === "scheduled" ? "Scheduled" : event.status === "active" ? "Active" : "Ended"}
-                    {" · "}{formatTime.format(new Date(event.starts_at))} IST to {formatTime.format(new Date(event.ends_at))} IST
-                  </li>
-                ))}
-              </ul>
-            )}
             <h3>Meter alerts</h3>
             {alerts.length === 0 && <p>No sustained after-hours load in the last 24 simulated hours.</p>}
             <div aria-live="polite">

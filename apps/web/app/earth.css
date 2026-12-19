@@ -1,0 +1,94 @@
+@font-face {
+  font-family: Earth Playfair;
+  src: url('/earth-circuit/playfairdisplay.ttf') format('truetype');
+  font-weight: 400 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: Earth Manrope;
+  src: url('/earth-circuit/manrope.ttf') format('truetype');
+  font-weight: 400 800;
+  font-display: swap;
+}
+
+.earth-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: .22em;
+  white-space: nowrap;
+  font: 650 2rem/1.05 Earth Playfair, Georgia, serif;
+  letter-spacing: -.035em;
+  text-decoration: none;
+  color: #261d16;
+}
+.earth-brand::before {
+  content: "";
+  width: .78em;
+  height: 1.06em;
+  background: #c32a13;
+  clip-path: polygon(45% 0, 94% 0, 57% 39%, 100% 39%, 12% 100%, 37% 56%, 0 56%);
+}
+.earth-brand :lang(hi) {
+  font-family: "Noto Serif Devanagari", "Nirmala UI", "Kohinoor Devanagari", serif;
+  letter-spacing: normal;
+}
+.earth {
+  --background: #f7f2e9;
+  --panel: #fffcf5;
+  --border: #d8cfc0;
+  --muted: #55483e;
+  --ink: #261d16;
+  --accent: #b8430b;
+  --olive: #575e2c;
+  --serif: Earth Playfair, Georgia, serif;
+  background: linear-gradient(120deg, #f7f2e9, #fffcf5 60%, #faf5ee);
+  color: var(--ink);
+  color-scheme: light;
+  font: 520 1rem/1.45 Earth Manrope, Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
+  min-height: 100svh;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+.earth details, .earth summary { margin: 0; color: inherit; }
+.earth main { max-width: none; padding: 0; margin: 0; min-width: 0; }
+.earth :where(h1, h2) { font-family: var(--serif); font-weight: 620; letter-spacing: -.04em; }
+.earth :where(a:not(.earth-brand)) { color: var(--olive); text-underline-offset: .2em; }
+.earth :focus-visible { outline: 3px solid #305478; outline-offset: 3px; }
+.earth :is(button, select, input, textarea, .action) {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid #bfae9b;
+  border-radius: 6px;
+  padding: .5em .8em;
+  min-width: 0;
+  max-width: 100%;
+  accent-color: var(--accent);
+}
+.earth :is(button, .action) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .6em;
+  text-decoration: none;
+  font-weight: 640;
+  min-height: 40px;
+}
+.earth :is(button:enabled,.action):hover { border-color: var(--olive); background: #eee6da; }
+.earth .primary { border-color: var(--accent); background: var(--accent); color: white; }
+.earth .primary:is(:enabled,.action):hover { background: #963407; }
+.earth .outline { border-color: var(--olive); color: var(--olive); }
+.earth [role="alert"] { color: #982c0f; }
+.earth svg { flex-shrink: 0; }
+.earth .visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+body:has(.earth) .skip-link { z-index: 20; background: white; color: #261d16; }

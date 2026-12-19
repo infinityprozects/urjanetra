@@ -18,7 +18,7 @@ const pages = [
 
 export default function SiteHeader() {
   const pathname = usePathname();
-  if (pathname === "/") return <a className="skip-link" href="#main-content">Skip to content</a>;
+  if (["/", "/auth", "/setup", "/workspace", "/workspace/settings", "/workspace/lab", "/workspace/billing", "/workspace/twin", "/workspace/intelligence", "/workspace/investigations", "/workspace/optimization"].includes(pathname)) return <a className="skip-link" href="#main-content">Skip to content</a>;
 
   return (
     <>

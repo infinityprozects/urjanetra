@@ -6,7 +6,9 @@ import { useEffect, useState } from "react";
 import { useAccount } from "../../auth/account";
 import type { DemoAlert } from "../demo-alert";
 import type { Comparison } from "../use-comparisons";
-import { CaseQueue, CaseWorkflow, caseName, type CaseSummary, type Detail, type Workflow } from "./site-casework";
+import { CaseWorkflow, caseName, type CaseSummary, type Detail, type Workflow } from "./site-casework";
+import EvidenceChart from "./evidence-chart";
+import type {ReactNode} from "react";
 import CorrectiveTask from "./corrective-task";
 
 const formatTime = new Intl.DateTimeFormat("en-IN", {
@@ -16,8 +18,8 @@ const formatTime = new Intl.DateTimeFormat("en-IN", {
 });
 const formatNumber = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
 
-function Investigation({ alert, revision, comparisonId, comparisonsReady, accessToken, replay, reload }: {
-  alert: DemoAlert; revision: number; comparisonId?: string; comparisonsReady?: boolean;
+function Investigation({ alert, revision, comparisonId, comparisonsReady, accessToken, replay, reload, workflow, status, severity }: {
+  workflow?:ReactNode; status?:string; severity?:string; alert: DemoAlert; revision: number; comparisonId?: string; comparisonsReady?: boolean;
   accessToken?: string; replay?: Comparison; reload: () => void;
 }) {
   const { causes, preview } = alert.investigation;
@@ -62,10 +64,10 @@ function Investigation({ alert, revision, comparisonId, comparisonsReady, access
   }
 
   return (
-    <section aria-labelledby="investigation-title">
-      <h2 id="investigation-title">{caseName(alert.kind)} in {alert.room_name}</h2>
+    <><section className="incident-evidence" aria-labelledby="investigation-title">
+      <h2 id="investigation-title">{caseName(alert.kind)}</h2><strong>{alert.room_name}</strong> · {formatTime.format(new Date(alert.detected_ts))} IST<p><span className="case-badge">{status??"Detected"}</span> {severity&&<span className="case-badge">Severity · {severity}</span>}</p>
       <p>Detected {formatTime.format(new Date(alert.detected_ts))} IST. {alert.kind === "rising_demand" ? "Six consecutive scheduled readings show increasing excess relative to four previous matching weeks of simulated operation. The meter cannot identify the cause." : `Demand stayed above ${formatNumber.format(alert.threshold_kw)} kW for ${alert.duration_min} minutes.`}</p>
-      <table>
+      <EvidenceChart alert={alert}/><details><summary>Supporting readings</summary><table>
         <caption>Supporting simulated meter readings</caption>
         <thead>
           <tr><th scope="col">Interval start (IST)</th><th scope="col">Duration (min)</th><th scope="col">Room load (kW)</th><th scope="col">{alert.kind === "rising_demand" ? "Matched reference" : "Expected standby"} (kW)</th><th scope="col">Schedule</th></tr>
@@ -81,7 +83,7 @@ function Investigation({ alert, revision, comparisonId, comparisonsReady, access
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></details>
       <h3>Likely causes to check</h3>
       <p>Confirm the cause with the room owner or a technician. The meter measures total room demand.</p>
       <ol>
@@ -92,8 +94,8 @@ function Investigation({ alert, revision, comparisonId, comparisonsReady, access
           </li>
         ))}
       </ol>
-      <details>
-        <summary>Preview corrective action</summary>
+      </section><aside className="incident-actions"><h2>Corrective action</h2><p>Review the simulated correction for {alert.room_name}.</p><details>
+        <summary className="preview-action">Preview correction →</summary>
         {accessToken ? <p>The replay removes the injected load from the observed {alert.duration_min}-minute window and preserves the room’s normal scheduled and standby demand. Both sides use the same tariff for those intervals.</p> : <p>
           After confirming the room is empty, switch off equipment that can safely be turned off. This preview caps room demand at {formatNumber.format(preview.target_kw)} kW over the same {alert.duration_min}-minute window. It assumes enough discretionary load is available and essential equipment stays powered.
         </p>}
@@ -125,7 +127,7 @@ function Investigation({ alert, revision, comparisonId, comparisonsReady, access
         )}
       </details>
       {!accessToken && alert.id.startsWith("after-hours:classroom:") && <CorrectiveTask alertId={alert.id} comparisonId={comparisonId} />}
-    </section>
+    {workflow}</aside></>
   );
 }
 
@@ -143,6 +145,8 @@ export default function InvestigationView({ alertId, scope }: { alertId?: string
 
 function RunInvestigations({ alertId, accessToken }: { alertId?: string; accessToken?: string }) {
   const site = Boolean(accessToken);
+  const [query,search]=useState("");
+  const [filter,setFilter]=useState("all");
   const [run, setRun] = useState<{
     revision: number;
     cases?: CaseSummary[];
@@ -167,7 +171,11 @@ function RunInvestigations({ alertId, accessToken }: { alertId?: string; accessT
           cache: "no-store", signal: controller.signal,
           headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
         });
-        const body = await response.json();
+        let body = await response.json();
+        if(response.ok && accessToken && !alertId && !body.selected && body.cases?.length){
+          const detail=await fetch(endpoint+"&alert="+encodeURIComponent(body.cases[0].id),{headers:{Authorization:"Bearer "+accessToken},signal:controller.signal,cache:"no-store"});
+          if(detail.ok)body={...body,...await detail.json()};
+        }
         if (controller.signal.aborted) return;
         if (response.status === 404) {
           setRun(null);
@@ -195,28 +203,23 @@ function RunInvestigations({ alertId, accessToken }: { alertId?: string; accessT
   }
 
   const alerts = run?.alerts;
-  const selected = run?.selected ?? alerts?.find((alert) => alert.id === alertId);
-  const comparisonId = run?.replay_saved ? run.replay_preview?.id : run?.comparisons?.find((item) => item.alert_id === alertId)?.id;
+  const selected = run?.selected ?? (alertId?alerts?.find(alert=>alert.id===alertId):alerts?.[0]);
+  const comparisonId = run?.replay_saved ? run.replay_preview?.id : run?.comparisons?.find((item) => item.alert_id === selected?.id)?.id;
   return (
     <main id="main-content">
-      <h1>Investigations</h1>
       {site && <p><Link href="/workspace">Open site Overview</Link> · <Link href="/workspace/investigations?scope=demo">Campus demo investigations</Link></p>}
       {error && <p role="alert">{error} <button onClick={() => { setError(""); setRetry((value) => value + 1); }}>Retry</button></p>}
       {run === undefined && !error && <p role="status">Loading recent meter alerts…</p>}
-      {site && run && !selected && <>{alertId && <p>This case is unavailable in your run.</p>}<CaseQueue cases={run.cases ?? []} /></>}
-      {site && run === null && <p><Link href="/setup">Set up a site</Link> to investigate its readings.</p>}
-      {!site && run !== undefined && !selected && (
-        <>
-          {alertId && <p>This alert is unavailable in the current run.</p>}
-          {!alerts?.length ? <p>No recent alerts to investigate. <Link href={site ? "/workspace/lab" : "/workspace/lab?scope=demo"}>Schedule an after-hours load in the Lab.</Link></p> : (
-            <ul>{alerts.map((alert) => (
-              <li key={alert.id}><Link href={{ pathname: "/workspace/investigations", query: { scope: site ? "site" : "demo", alert: alert.id } }}>After-hours demand in {alert.room_name}</Link></li>
-            ))}</ul>
-          )}
-        </>
-      )}
-      {run && selected && <Investigation key={selected.id} alert={selected} revision={run.revision} comparisonId={comparisonId} comparisonsReady={run.comparisons_ready} accessToken={accessToken} replay={run.replay_preview} reload={() => setRetry((value) => value + 1)} />}
-      {run?.selected && accessToken && <CaseWorkflow key={`${run.selected.id}:${run.selected.workflow.version}`} item={run.selected} updated={acceptWorkflow} token={accessToken} replaySaved={Boolean(run.replay_saved)} reload={() => { setError(""); setRetry(v => v + 1); }} />}
+      <div className="incident-work"><aside className="incident-list"><h2>Incident queue</h2>
+        <input type="search" aria-label="Search cases" placeholder="Search cases" value={query} onChange={e=>search(e.target.value)}/>
+        <select aria-label="Filter case status" value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All statuses</option>
+          {[...new Set(site?(run?.cases??[]).map(c=>c.status):["detected"])].map(s=><option key={s} value={s}>{s}</option>)}</select>
+        {(site?run?.cases??[]:(alerts??[]).map(a=>({...a,status:"detected",severity:""}))).filter(c=>(filter==="all"||filter===c.status)&&
+          [c.room_name,caseName(c.kind),c.status,c.severity].join(" ").toLowerCase().includes(query.toLowerCase())).map(c=>
+          <Link key={c.id} aria-current={selected?.id===c.id?"page":undefined} href={{pathname:"/workspace/investigations",query:{scope:site?"site":"demo",alert:c.id}}}>
+            <strong>{c.room_name} · {caseName(c.kind)}</strong><small>{c.status}{c.severity&&" · "+c.severity}</small></Link>)}
+        </aside>{!selected&&run!==undefined&&<section><h2>{alertId?"Case unavailable":"No case selected"}</h2><p>{site&&run===null?<Link href="/setup">Set up your site</Link>:<Link href={site?"/workspace/lab":"/workspace/lab?scope=demo"}>Open Simulation Lab</Link>}</p></section>}
+      {run && selected && <Investigation key={selected.id} alert={selected} revision={run.revision} comparisonId={comparisonId} comparisonsReady={run.comparisons_ready} accessToken={accessToken} replay={run.replay_preview} reload={() => setRetry((value) => value + 1)} status={run.selected?.status} severity={run.selected?.severity} workflow={run.selected && accessToken && <CaseWorkflow key={`${run.selected.id}:${run.selected.workflow.version}`} item={run.selected} updated={acceptWorkflow} token={accessToken} replaySaved={Boolean(run.replay_saved)} reload={() => { setError(""); setRetry(v => v + 1); }} />} />}</div>
     </main>
   );
 }

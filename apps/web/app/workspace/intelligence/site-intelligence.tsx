@@ -1,5 +1,6 @@
 "use client";
 
+import ProfileChart from "./profile-chart";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useAccount } from "../../auth/account";
@@ -7,7 +8,7 @@ import { useDemandForecast } from "../use-demand-forecast";
 import CampusIntelligence from "./campus-intelligence";
 
 type Pattern = { starts: number; active_min: number; duration_min: number | null; startup_kw: (number | null)[]; intensity_kw: number | null };
-type Group = { name: string; kw: number; mae: number; p90: number; energy_kwh: number; normal_kwh: number; threshold_kw: number; observed: Pattern; normal: Pattern; previous: Pattern; previous_kwh: number };
+type Group = { profile?: Analysis["daily"]; latest_normal_kw?: number; name: string; kw: number; mae: number; p90: number; energy_kwh: number; normal_kwh: number; threshold_kw: number; observed: Pattern; normal: Pattern; previous: Pattern; previous_kwh: number };
 type Score = { mae_kw: number; rmse_kw: number; wape_pct: number | null };
 type Analysis = {
   support: { samples: number; neighbors: number; min_kw: number; max_kw: number; in_range: boolean };
@@ -36,7 +37,7 @@ export default function Intelligence({ scope }: { scope?: string }) {
 
 function Dashboard({ token }: { token?: string }) {
   const [room, select] = useState("");
-  const [tab, show] = useState(tabs[0]);
+  const [tab, show] = useState(tabs[2]);
   const [data, setData] = useState<Analysis>();
   const [areas, setAreas] = useState<Analysis["rooms"]>([]);
   const [error, fail] = useState("");
@@ -61,15 +62,13 @@ function Dashboard({ token }: { token?: string }) {
     void load();
     return () => { abort.abort(); clearTimeout(timer); };
   }, [room, revision, token]);
-  return <main id="main-content" className="site-intelligence"><div className="page-heading"><div><h1>Energy Intelligence</h1>
-    {data && <p>{data.site} · Completed simulated intervals through {time(data.as_of)} IST</p>}</div>
-    {token ? <Link href="/workspace/intelligence?scope=demo">Campus demonstration</Link> : <Link href="/workspace/intelligence?scope=campus-report">Campus forecast and alert report</Link>}</div>
-    <div className="twin-orbit"><label>Meter scope <select value={room} onChange={e => select(e.target.value)}><option value="">Whole site</option>
-      {areas.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label><button onClick={() => refresh(v => v + 1)}>Refresh readings</button></div>
-    <nav className="intelligence-sections" aria-label="Site intelligence sections">{tabs.map(t => <button aria-pressed={t === tab} key={t} onClick={() => show(t)}>{t}</button>)}</nav>
+  return <main id="main-content" className="site-intelligence"><header className="work-context"><strong>{data?.site ?? (token ? "My site" : "Campus demo")}</strong> · Simulated site {data && <time>{time(data.as_of)} IST</time>}</header><div className="page-heading"><div><h1>Energy Intelligence</h1>
+    </div><label>Meter scope <select value={room} onChange={e => select(e.target.value)}><option value="">Whole site</option>
+      {areas.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label></div>
+    <nav className="work-tabs" aria-label="Site intelligence sections">{tabs.map(t => <button aria-pressed={t === tab} key={t} onClick={() => show(t)}>{t}</button>)}</nav>
     {error && <p role="alert">{error} {missing && <Link href={token ? "/setup" : "/workspace/lab?scope=demo"}>{token ? "Set up a site" : "Start a demo run"}</Link>}</p>}
     {!data && !error && <p role="status">Analysing meter readings…</p>}
-    {data && <section key={room + tab} aria-label={tab}><h2>{tab}</h2>
+    {data && <section key={room + tab} aria-label={tab}>{tab!==tabs[2] && <h2>{tab}</h2>}
       {tab === tabs[0] && <><dl><div><dt>Last 24 hours</dt><dd>{n(data.energy_kwh)} kWh</dd></div><div><dt>Previous 24 hours</dt><dd>{n(data.previous_kwh)} kWh</dd></div>
         <div><dt>Peak five-minute demand</dt><dd>{n(data.peak_kw)} kW</dd></div></dl>
         <Bars values={data.daily.map(h => h.kw)} label="Hourly average demand over the last 24 hours" />
@@ -83,7 +82,7 @@ function Dashboard({ token }: { token?: string }) {
       {tab === tabs[2] && <Fingerprints data={data} demo={!token} />}
       {tab === tabs[3] && <Forecast data={data} demo={!token} />}
       {tab === tabs[4] && <Performance data={data} />}
-    </section>}</main>;
+    </section>}<footer className="intel-foot"><button onClick={()=>refresh(v=>v+1)}>Refresh readings</button><Link href={token?"/workspace/intelligence?scope=demo":"/workspace/intelligence?scope=campus-report"}>{token?"Campus demonstration":"Campus forecast and alert report"}</Link></footer></main>;
 }
 
 function Bars({ values, label }: { values: number[]; label: string }) {
@@ -95,19 +94,21 @@ function Bars({ values, label }: { values: number[]; label: string }) {
 function Fingerprints({ data, demo }: { data: Analysis; demo: boolean }) {
   const [index, select] = useState(0);
   const g = data.groups[index], f = data.fingerprint;
-  return <><p>Observed {n(data.energy_kwh)} kWh against {n(f.normal_kwh)} kWh expected for matching operating slots. {f.known_shifts} approved moves overlap this day; the aggregate reference includes their expected effect.</p>
-    <p>Current time above the reference envelope: {f.streak_min} min. Longest stretch: {f.longest_min} min.</p>
-    {f.episodes.length ? <ul>{f.episodes.map(e => <li key={e.start}>{time(e.start)} IST · {e.minutes} minutes of sustained excess</li>)}</ul> : <p>No sustained excess of 15 minutes or longer in this window.</p>}
-    <details><summary>Group contributions to the daily energy change</summary><table><caption>Estimated change from the previous 24 hours</caption><thead><tr><th>Group</th><th>Change (kWh)</th></tr></thead>
-      <tbody>{[...data.groups].sort((a,b) => Math.abs(b.energy_kwh-b.previous_kwh)-Math.abs(a.energy_kwh-a.previous_kwh)).map((v,i) => <tr key={i}><th>{v.name}</th><td>{n(v.energy_kwh-v.previous_kwh)}</td></tr>)}</tbody></table></details>
-    <label>Inspect group <select value={index} onChange={e => select(Number(e.target.value))}>{data.groups.map((v,i) => <option key={i} value={i}>{v.name}</option>)}</select></label>
+  if(!g)return <p>No appliance estimates available.</p>;
+  return <><div className="finger-banner"><strong>{f.streak_min>=15?"Sustained increase in meter demand":"Meter demand fingerprint"}</strong><span>{f.streak_min>=15?"Warning":"Simulated estimate"}</span>Compared with matched normal</div>
+    <div className="finger-main"><article><h2>Energy fingerprint — {g.profile?g.name:"Aggregate demand"}</h2><ProfileChart rows={g.profile??data.daily}/></article>
+    <aside><label>Appliance group <select value={index} onChange={e=>select(Number(e.target.value))}>{data.groups.map((v,i)=><option key={i} value={i}>{v.name}</option>)}</select></label>
+    <dl className="finger-values">{[["Current",g.kw],["Matched normal",g.latest_normal_kw],["Change",g.latest_normal_kw==null?undefined:g.kw-g.latest_normal_kw]].map(([k,v])=><div key={k}><dt>{k}</dt><dd>{typeof v==="number"?n(v)+" kW":"—"}</dd></div>)}</dl>
+    <p>Time above meter reference · {f.streak_min} min</p><p>Source · Estimated from simulated meter readings</p>
+    <Link className="action primary" href={`/workspace/investigations?scope=${demo?"demo":"site"}`}>View investigation →</Link></aside></div>
+    <div className="finger-lower"><article><h3>24-hour profile</h3><ProfileChart rows={g.profile??data.daily} compact/></article><article><h3>Estimated appliance groups</h3>{data.groups.map((item,i)=><button key={i} onClick={()=>select(i)} aria-pressed={i===index}>{item.name}</button>)}</article><article>
     <table><caption>Daily operating fingerprint · {g.name}</caption><thead><tr><th>Signature</th><th>Last 24 hours</th><th>Previous 24 hours</th><th>Matched normal</th></tr></thead><tbody>
     {([["Starts", "starts"], ["Minutes above operating threshold", "active_min"], ["Median completed cycle (min)", "duration_min"], ["Energy per active hour (kWh/h)", "intensity_kw"]] as const).map(([label,key]) =>
       <tr key={key}><th>{label}</th><td>{n(g.observed[key])}</td><td>{n(g.previous[key])}</td><td>{n(g.normal[key])}</td></tr>)}
     <tr><th>Startup rise at 0 / 5 / 10 min (kW)</th><td>{g.observed.startup_kw.map(n).join(" / ")}</td><td>{g.previous.startup_kw.map(n).join(" / ")}</td><td>{g.normal.startup_kw.map(n).join(" / ")}</td></tr>
     <tr><th>Energy (kWh)</th><td>{n(g.energy_kwh)}</td><td>{n(g.previous_kwh)}</td><td>{n(g.normal_kwh)}</td></tr></tbody></table>
-    <p>Starts cross {n(g.threshold_kw)} kW. Partial cycles at window boundaries are excluded from duration. A dash means no corresponding observation. Energy per active hour is a load-intensity proxy; physical efficiency requires a measurement of useful output.</p>
-    <Link href={`/workspace/investigations?scope=${demo ? "demo" : "site"}`}>Review investigations</Link></>;
+    </article></div><details><summary>Fingerprint evidence</summary><p>Meter energy {n(data.energy_kwh)} kWh · matched normal {n(f.normal_kwh)} kWh · {f.known_shifts} approved moves · longest excess {f.longest_min} min.</p>{f.episodes.map(e=><p key={e.start}>{time(e.start)} IST · {e.minutes} min</p>)}<p>Starts cross {n(g.threshold_kw)} kW. Partial cycles at window boundaries are excluded from duration. A dash means no corresponding observation. Energy per active hour is a load-intensity proxy; physical efficiency requires a measurement of useful output.</p>
+    </details></>;
 }
 
 function Forecast({ data, demo }: { data: Analysis; demo: boolean }) {

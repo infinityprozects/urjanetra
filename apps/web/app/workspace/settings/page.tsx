@@ -4,25 +4,28 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readAccountSite, useAccount, writeAccountSite } from "../../auth/account";
-import LayoutEditor from "./layout-editor";
+import WorkPage from "../work-page";
+import FloorWorkspace from "./floor-workspace";
 import { RoomFields, SiteDetails } from "../../setup/site-fields";
 import { sectors, siteSnapshot, type Presets, type Site } from "../../setup/site-config";
 
 export default function Settings() {
   const { client, session, error } = useAccount();
   return (
-    <main id="main-content">
-      <h1>Settings</h1>
+    <WorkPage><main id="main-content">
+      <header className="work-context">Workspace · Site configuration</header><h1>Settings</h1>
       {client && session ? (
         <SavedSiteEditor key={session.user.id} client={client} userId={session.user.id} />
       ) : error ? <p role="alert">{error}</p>
         : session === undefined ? <p role="status">Checking sign-in…</p>
         : <p><Link href="/auth">Sign in</Link> to edit your saved site.</p>}
-    </main>
+    </main></WorkPage>
   );
 }
 
 function SavedSiteEditor({ client, userId }: { client: SupabaseClient; userId: string }) {
+  const [tab, setTab] = useState("Site identity");
+  useEffect(() => { if (location.hash === "#floor-layout") setTab("Floor layout"); }, []);
   const [saved, setSaved] = useState<Site | null>();
   const [draft, setDraft] = useState<Site>();
   const [presets, setPresets] = useState<Presets>();
@@ -85,21 +88,23 @@ function SavedSiteEditor({ client, userId }: { client: SupabaseClient; userId: s
   const changed = JSON.stringify(saved) !== JSON.stringify(draft);
   return (
     <>
-      <p>Edit the {sectors[draft.sector].toLowerCase()} site saved to your account.</p>
+      <nav className="work-tabs" aria-label="Settings sections">{["Site identity","Rooms & equipment","Floor layout"].map(name =>
+        <button key={name} aria-pressed={tab===name} onClick={()=>setTab(name)}>{name}</button>)}</nav>
+      <p><strong>{draft.name}</strong>　·　{sectors[draft.sector]}　·　{draft.rooms.length} rooms</p>
       <form onSubmit={(event) => { event.preventDefault(); if (!busy && changed) void save(draft); }}>
-        <section>
+        {tab === "Site identity" && <section>
           <h2>Site details</h2>
           <SiteDetails site={draft} disabled={busy} onChange={edit} />
-        </section>
-        <section>
+        </section>}
+        {tab === "Rooms & equipment" && <section>
           <h2>Rooms, equipment, and schedules</h2>
           <p>Standby demand runs continuously. Additional equipment demand follows each room’s operating hours.</p>
           <RoomFields site={draft} presets={presets} busy={busy} onChange={(rooms) => edit({ rooms })} />
-        </section>
-        <LayoutEditor rooms={draft.rooms} busy={busy} onChange={(rooms) => edit({ rooms })} />
+        </section>}
+        {tab === "Floor layout" && <FloorWorkspace rooms={draft.rooms} busy={busy} onChange={rooms=>edit({rooms})} />}
         {saveError && <p role="alert">{saveError}</p>}
         {message && <p role="status">{message}</p>}
-        <div className="setup-actions twin-orbit">
+        <div className="savebar"><strong>{changed ? "Unsaved changes" : "Saved site settings"}</strong>
           <button className="button-primary" disabled={!changed || busy}>{busy ? "Saving…" : "Save changes"}</button>
           <button type="button" disabled={!changed || busy} onClick={() => { setDraft(saved ?? undefined); setSaveError(""); setMessage(""); }}>Discard changes</button>
           <Link className="button" href="/workspace">Open Overview</Link>

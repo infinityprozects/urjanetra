@@ -15,7 +15,7 @@ const inputTime = (stamp: number) => new Date((stamp + 19800) * 1000).toISOStrin
 const display = (stamp: number) => inputTime(stamp).replace("T", " ") + " IST";
 const parse = (s: string) => Date.parse(s + ":00+05:30") / 1000;
 type Metrics = { kwh: number; cost_inr: number; peak_kw: number; scheduled_room_minutes: number };
-type History = { start: number; end: number; earliest: number; latest: number; tracked_from: number | null;
+export type History = { start: number; end: number; earliest: number; latest: number; tracked_from: number | null;
   mode: string; baseline: Metrics; actual: Metrics; moves: { source: string; destination: string; start: number; end: number; delay: number }[];
   frames: { start: number; base: number[]; actual: number[]; rate: number; version: number }[];
   versions: { name: string; rooms: Pick<SiteRoom,"id"|"name"|"equipment"|"footprint">[] }[] };
