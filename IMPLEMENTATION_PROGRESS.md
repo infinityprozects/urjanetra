@@ -7,7 +7,7 @@ The deployed prototype has 11 pages and uses Vercel, FastAPI on Render, and Supa
 - The site workflow includes room forecasts, matched historical comparisons, reviewed blueprint outlines, multi-room budget and capacity approvals, saved-tariff billing and authenticated technician assignments. The local API suite passed all 76 tests. Apply the account casework migration for technician history in a new environment.
 - The [UI/UX audit](UI_UX_AUDIT.md) covers 11 product pages at 1440px and 390px. UI and UX each scored 6/10. Priority improvements include mobile navigation, first-use planning and focused room editing.
 - The [landing design guide](LANDING_DESIGN.md) documents four alternatives at `/concepts` alongside the current homepage at `/`. Chrome verified all four at both widths, including meter selection, the tariff slider, the capacity comparison and primary destinations. The production web build passed with the gallery and all four routes.
-- After pulling `4038ef2`, I reran all 76 backend tests under Python 3.12 with the declared dependencies. The web TypeScript check and production build passed. The public Render API responded and exposed replay, blueprint and casework routes. The signed-in corrective replay also passed a production browser check. Hosted workflow checks for the broader release remain open.
+- After pulling `4038ef2`, I reran all 76 backend tests under Python 3.12 with the declared dependencies. The web TypeScript check and production build passed. The production verification section below records the technician, blueprint, Twin and plan approval checks.
 
 ## Delivery snapshot
 
@@ -152,15 +152,26 @@ Keep the server-side Next.js proxy, one FastAPI service and one Supabase project
 - I measured three local launches per release with identical installed dependencies and the Render start command. Median time from process launch to HTTP 200 on `/health` was 0.245 s for `6592985`, 0.243 s for `3282b07`, 0.238 s for `c54c78c`, and 0.239 s for `8e11cac`. These samples measure local FastAPI readiness. Render logs are needed to time dependency installation, upload, instance allocation and health checks on the hosted service.
 - The earlier `d9b8d2f` Render attempt reported successful Uvicorn startup on port 10000 and ultimately timed out after 15m 23s. A later deploy passed with Render's TCP probe. The team has since connected GitHub and enabled **Auto-Deploy on Commit**. During the current verification attempt, the public backend continued returning HTTP 502. Render's latest deploy event and runtime logs are needed to identify the hosted blocker.
 
+## Production verification of the expanded site workflows
+
+| Area | Result |
+| --- | --- |
+| Technician assignments | Passed. A site owner registered and assigned a technician through the production API. The technician opened the case and its three meter readings in Chrome, submitted a confirmed finding, and reopened it after refresh. A different account received no assignment. |
+| Blueprint import | Passed in Chrome. On a synthetic two-page PDF, page two produced two candidate outlines. I assigned one reviewed polygon to a room, saved it in Settings, and confirmed the saved footprint through the site snapshot after refresh. |
+| Digital Twin | Passed in Chrome for live, historical, forecast, optimized future and signed-in corrective replay. The 24-hour forecast reconciled room and site totals. The paired corrective canvases rendered and responded to the shared timeline. |
+| Plan approvals | Passed. The optimized future UI approved a schedule and updated the forecast. Through the production API, a multi-room reverse-budget approval matched Billing at ₹18,781.19. The capacity planner rejected a zero-power limit, approved a relocation under 8 kW, and persisted the allocation. At the sampled interval every live room meter matched the approved preview. Schedule and budget repeats returned the existing approvals. |
+
+The checks used four disposable accounts and simulated readings. All accounts were removed after the run. No requested workflow was blocked. The local app also returned HTTP 200 for FastAPI health, the Next.js landing page, the education snapshot proxy and auth configuration.
+
 ## Remaining work
 
 | Area | Open work |
 | --- | --- |
-| Production checks | Verify the broader hosted release, including the casework migration and technician flow, blueprint import, all Twin modes, and approval of schedule, capacity and relocation plans. Verify that a backend push triggers Render automatically. Enable and verify OCR on deployed PNG, JPEG and scanned PDF fixtures. Recheck the Settings empty state after Setup and verify password-reset email delivery. |
+| Production checks | Verify that a backend push triggers Render automatically. Enable and verify bill OCR on deployed PNG, JPEG and scanned PDF fixtures. Recheck the Settings empty state after Setup and verify password-reset email delivery. Blueprint import passed with a synthetic two-page PDF. Real-building reconstruction accuracy remains open. |
 | Signed-in workspace | Site technician membership and assigned-case access are available locally. Broader organization roles, shared run selection and multi-site administration remain open. Setup and Settings include blueprint import and editable room outlines. |
 | Monitoring and intelligence | Extend bounded room history to richer location and multi-day queries. Add signed-in forecast limit alerts and alert preferences. Expand measured validation beyond the household submetering benchmark and synthetic demand forecasts. |
 | Investigation and simulation | Signed-in incident lifecycle and technician feedback passed local acceptance. Add Lab reset, more event types, generalized baseline comparisons, and scenario evaluation metrics. |
-| Digital Twin and optimization | Local acceptance is recorded below. Verify blueprint parsing, paired replay, least-disruptive budgeting and application of plans in the deployed environment. |
+| Digital Twin and optimization | Production workflow checks passed for signed-in Twin modes, blueprint outline review, and schedule, budget and capacity approvals. Broader real-building validation and the UI improvements in [UI_UX_AUDIT.md](UI_UX_AUDIT.md) remain open. |
 | Billing and accountability | Use the saved site tariff on Overview, add consolidated signed-in savings reports, configured utility charges, historical bill comparison and durable bill storage. Measured outcome verification remains open. |
 
 ## Local Digital Twin milestone
