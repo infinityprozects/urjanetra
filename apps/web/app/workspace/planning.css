@@ -2,7 +2,8 @@
 .planning-tabs{display:flex;align-items:stretch;border:1px solid #bfae9b;border-radius:6px;overflow:hidden;margin-bottom:1rem}
 .planning-tabs a{flex:1;text-align:center;text-decoration:none;color:inherit;padding:.55em .75em;border-right:1px solid var(--border)}
 .planning-tabs a:last-child{border:0}.planning-tabs a[aria-current]{background:var(--accent);color:white}
-.incidents-page .planning-tabs{border:0;border-bottom:1px solid var(--border);border-radius:0;padding-bottom:.4em;gap:.5em}
+.incidents-page{container-type:inline-size}
+.incidents-page .planning-tabs{flex-wrap:wrap;overflow:visible;border:0;border-bottom:1px solid var(--border);border-radius:0;padding-bottom:.4em;gap:.5em}
 .incidents-page .planning-tabs a{flex:none;border:0;border-radius:5px}
 .incidents-page main>h1,.planning-page main h1{font-size:1.55em;margin:.25em 0}
 .plan-source{display:flex;align-items:center;justify-content:space-between;gap:1em;font-size:.9em}.plan-source p{margin:.3em 0}
@@ -23,6 +24,7 @@
 .incident-work{display:grid;grid-template-columns:minmax(170px,.85fr) minmax(0,1.85fr) minmax(210px,1fr);gap:1.35em;align-items:start}
 .incident-work>*{min-width:0;margin:0}.incident-evidence,.incident-actions{padding-left:1.25em;border-left:1px solid var(--border)}
 .incident-list input,.incident-list select,.incident-list a{width:100%;display:block;margin:.5em 0}
+.incident-list a:hover{background:#fff2e1;text-decoration:underline}
 .incident-list a{color:inherit;text-decoration:none;border-bottom:1px solid var(--border);padding:.8em}
 .incident-list a[aria-current]{background:#fae7d1;box-shadow:inset 4px 0 var(--accent);border-radius:5px}
 .incident-list small{display:block;margin-top:.4em;color:var(--muted);text-transform:capitalize}
@@ -44,7 +46,8 @@
 .case-heading h2 { margin-bottom: .35rem; }
 .case-heading h2 + p { margin-top: 0; }
 .case-timestamps dt { font-weight: 650; }
-.case-timestamps dd { margin: .2rem 0 0; color: var(--muted); }
+.case-timestamps > div { padding: 0; background: transparent; }
+.case-timestamps dd { margin: .2rem 0 0; color: var(--muted); font-size: .95rem; }
 .case-occurrence { display: grid; gap: .4rem; margin-top: 1rem; font-weight: 650; }
 .incident-actions { border: 1px solid var(--border); border-radius: .65rem; padding: 1rem; background: #fff8ed; }
 .case-replay { overflow-wrap: anywhere; }
@@ -54,3 +57,14 @@
 .site-supply-form details{width:100%;border-top:1px solid var(--border);padding:.65em 0}
 .site-supply-form details summary{cursor:pointer;font-weight:600}
 .site-supply-form details[open] label,.site-supply-form details[open] p{margin-top:.7em}
+
+@container (max-width: 880px) {
+  .incident-work { grid-template-columns: minmax(160px, 1fr) minmax(0, 3fr); }
+  .incident-actions { grid-column: 2; }
+}
+@container (max-width: 600px) {
+  .incident-work { grid-template-columns: minmax(0, 1fr); }
+  .incident-actions { grid-column: auto; }
+  .incident-evidence { border: 0; padding-left: 0; }
+  .incidents-page .planning-tabs a { flex: 1 1 auto; }
+}

@@ -69,7 +69,7 @@ function Dashboard({ token }: { token?: string }) {
     {error && <p role="alert">{error} {missing && <Link href={token ? "/setup" : "/workspace/lab?scope=demo"}>{token ? "Set up a site" : "Start a demo run"}</Link>}</p>}
     {!data && !error && <p role="status">Analysing meter readings…</p>}
     {data && <section key={room + tab} aria-label={tab}>{tab!==tabs[2] && <h2>{tab}</h2>}
-      {tab === tabs[0] && <><dl><div><dt>Last 24 hours</dt><dd>{n(data.energy_kwh)} kWh</dd></div><div><dt>Previous 24 hours</dt><dd>{n(data.previous_kwh)} kWh</dd></div>
+      {tab === tabs[0] && <><dl className="consumption-kpis"><div><dt>Last 24 hours</dt><dd>{n(data.energy_kwh)} kWh</dd></div><div><dt>Previous 24 hours</dt><dd>{n(data.previous_kwh)} kWh</dd></div>
         <div><dt>Peak five-minute demand</dt><dd>{n(data.peak_kw)} kW</dd></div></dl>
         <Bars values={data.daily.map(h => h.kw)} label="Hourly average demand over the last 24 hours" />
         <details><summary>Compare hourly readings</summary><table><caption>Hourly averages (kW)</caption><thead><tr><th>Start (IST)</th><th>Observed</th><th>Previous day</th><th>Matched normal</th></tr></thead>

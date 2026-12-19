@@ -39,7 +39,7 @@ const stamp=(s:number)=>new Date(s*1000).toLocaleString("en-IN",{timeZone:"Asia/
 const speeds=[1,10,60,1440];
 const branches=["baseline","stressed","optimized"] as const;
 const branchNames={baseline:"Normal reference",stressed:"Stress scenario",optimized:"Proposed response"};
-const color={baseline:"#747b46",stressed:"#b8430b",optimized:"#2d6d77"};
+const color={baseline:"#575e2c",stressed:"#b8430b",optimized:"#2d6d77"};
 const candidates=["capacity_loss","workload_shift","tariff_hike","budget_cut"];
 const repair=["left_on","failure","degradation"];
 const needsRoom=["left_on","failure","degradation","occupancy","expansion"];
@@ -205,14 +205,14 @@ export default function ChaosLab({token,accountId}:{token?:string;accountId?:str
           <p>Full exercise projection · {result.capacity_kw!=null?"Requested demand, with the power constraint shown separately.":"Matched simulated demand and the authorized response."}</p>
           <dl className={styles.readings}>{branches.map(b=><div key={b}><dt>{branchNames[b]}</dt><dd style={{color:color[b]}}>{n.format(frame[b])} kW</dd></div>)}</dl>
           <DemandPlot result={result} position={position}/>
-          <details><summary>Room readings at selected interval</summary><div className={styles.table}><table><thead><tr><th>Room</th>{branches.map(b=><th key={b}>{branchNames[b]} (kW)</th>)}<th>Deviation</th></tr></thead><tbody>{frame.rooms.map(r=><tr key={r.id}><th>{result.rooms.find(item=>item.id===r.id)?.name}</th>{branches.map(b=><td key={b}>{n.format(r[b])}</td>)}<td>{r.deviation?"Detected":"—"}</td></tr>)}</tbody></table></div></details>
+          <details><summary>Room readings at selected interval</summary><div className={styles.table} role="region" aria-label="Room readings" tabIndex={0}><table><thead><tr><th>Room</th>{branches.map(b=><th key={b}>{branchNames[b]} (kW)</th>)}<th>Deviation</th></tr></thead><tbody>{frame.rooms.map(r=><tr key={r.id}><th>{result.rooms.find(item=>item.id===r.id)?.name}</th>{branches.map(b=><td key={b}>{n.format(r[b])}</td>)}<td>{r.deviation?"Detected":"—"}</td></tr>)}</tbody></table></div></details>
           <h2>Outcome and constraints</h2><p>{result.reason}</p>
           {result.capacity_kw!=null&&<p>Event power limit <strong>{n.format(result.capacity_kw)} kW</strong> · {result.metrics.optimized.limit_shortfall_kw===0?"No peak shortfall":"Unresolved power demand"}{result.allocation?.feasible&&" · Minimum spare power "+n.format(Math.max(0,result.capacity_kw-result.metrics.optimized.event_peak_kw))+" kW"}</p>}
           {result.target_inr!=null&&<p>Exercise budget <strong>{money.format(result.target_inr)}</strong> · Remaining shortfall {money.format(result.metrics.optimized.budget_shortfall_inr??0)}</p>}
           {result.allocation&&<p role="status"><strong>{result.allocation.feasible===true?"Feasible":result.allocation.feasible===false?"Infeasible":"Search incomplete"}</strong> · Protected peak {n.format(result.allocation.protected_peak_kw)} kW · Protected rooms {result.allocation.protected_rooms.join(", ")||"standby only"}{result.allocation.work_minutes!=null&&" · "+result.allocation.work_minutes+" flexible room-minutes served"}{result.allocation.shortfall_kw!=null&&" · "+n.format(result.allocation.shortfall_kw)+" kW shortfall"}</p>}
           <Outcome result={result}/>
           <h3>Response actions ({result.actions.length})</h3>
-          {result.actions.length?<div className={styles.table}><table><thead><tr><th>Action</th><th>Room</th><th>Original / detected (IST)</th><th>Response (IST)</th><th>Finish (IST)</th></tr></thead><tbody>{result.actions.map((a,i)=><tr key={i}><td>{a.kind}</td><td>{result.rooms.find(r=>r.id===a.room_id)?.name}{a.destination&&a.destination!==a.room_id&&" → "+result.rooms.find(r=>r.id===a.destination)?.name}</td><td>{stamp(a.from)}</td><td>{stamp(a.to)}</td><td>{stamp(a.end)}</td></tr>)}</tbody></table></div>:<p>No response changes were selected.</p>}
+          {result.actions.length?<div className={styles.table} role="region" aria-label="Response actions" tabIndex={0}><table><thead><tr><th>Action</th><th>Room</th><th>Original / detected (IST)</th><th>Response (IST)</th><th>Finish (IST)</th></tr></thead><tbody>{result.actions.map((a,i)=><tr key={i}><td>{a.kind}</td><td>{result.rooms.find(r=>r.id===a.room_id)?.name}{a.destination&&a.destination!==a.room_id&&" → "+result.rooms.find(r=>r.id===a.destination)?.name}</td><td>{stamp(a.from)}</td><td>{stamp(a.to)}</td><td>{stamp(a.end)}</td></tr>)}</tbody></table></div>:<p>No response changes were selected.</p>}
           <Evaluation result={result}/>
           <p><Link href={"/workspace/lab"+(accountId?"":"?scope=demo")}>Return to live simulation</Link> · Saved in this browser under this account or demo session.</p>
         </>}
@@ -244,7 +244,7 @@ function Outcome({result}:{result:Result}){
     ["Event peak (kW)","event_peak_kw",n.format],["Equivalent operating minutes lost","lost_service_equivalent_min",n.format]];
   if(result.capacity_kw!=null) rows.push(["Peak shortfall (kW)","limit_shortfall_kw",n.format],["Energy above limit (kWh)","energy_above_limit_kwh",n.format]);
   if(result.target_inr!=null)rows.push(["Budget shortfall (INR)","budget_shortfall_inr",money.format]);
-  return <div className={styles.table}><table><thead><tr><th>Full exercise</th>{branches.map(b=><th key={b}>{branchNames[b]}</th>)}</tr></thead><tbody>
+  return <div className={styles.table} role="region" aria-label="Scenario outcomes" tabIndex={0}><table><thead><tr><th>Full exercise</th>{branches.map(b=><th key={b}>{branchNames[b]}</th>)}</tr></thead><tbody>
     {rows.map(([label,key,format])=><tr key={key}><th>{label}</th>{branches.map(b=><td key={b}>{format(result.metrics[b][key]??0)}</td>)}</tr>)}</tbody></table></div>;
 }
 
@@ -261,8 +261,8 @@ function Evaluation({result}:{result:Result}){
     <details><summary>Detected deviations ({detection.notices.length})</summary>{detection.notices.map((item,i)=><p key={i}>{item.room} · {stamp(item.detected)} IST · {n.format(item.observed_kw)} kW vs {n.format(item.expected_kw)} kW reference</p>)}</details>
     <details><summary>Production detector alerts ({detection.production_alerts.length})</summary>{detection.production_alerts.map((item,i)=><p key={i}>{item.kind} · {item.room} · {stamp(Date.parse(item.detected)/1000)} IST</p>)}</details>
     <h3>Pre-event forecast performance</h3><p>{forecast.hours} matched hourly buckets · fitted before the exercise · includes partial-hour averages where applicable</p>
-    <div className={styles.table}><table><thead><tr><th>Model</th><th>MAE (kW)</th><th>RMSE (kW)</th><th>WAPE</th></tr></thead><tbody>
+    <div className={styles.table} role="region" aria-label="Forecast performance" tabIndex={0}><table><thead><tr><th>Model</th><th>MAE (kW)</th><th>RMSE (kW)</th><th>WAPE</th></tr></thead><tbody>
       {([["Calendar model",forecast.model],["Prior-week baseline",forecast.seasonal]] as const).map(([label,s])=><tr key={label}><th>{label}</th><td>{n.format(s.mae_kw)}</td><td>{n.format(s.rmse_kw)}</td><td>{s.wape_pct==null?"—":n.format(s.wape_pct)+"%"}</td></tr>)}</tbody></table></div>
-    <details><summary>Forecast evidence</summary><div className={styles.table}><table><thead><tr><th>Hour (IST)</th><th>Stressed kW</th><th>Forecast kW</th><th>Prior week kW</th></tr></thead><tbody>{forecast.rows.map(r=><tr key={r.start}><td>{stamp(r.start)}</td><td>{n.format(r.observed_kw)}</td><td>{n.format(r.forecast_kw)}</td><td>{n.format(r.seasonal_kw)}</td></tr>)}</tbody></table></div></details>
+    <details><summary>Forecast evidence</summary><div className={styles.table} role="region" aria-label="Forecast evidence" tabIndex={0}><table><thead><tr><th>Hour (IST)</th><th>Stressed kW</th><th>Forecast kW</th><th>Prior week kW</th></tr></thead><tbody>{forecast.rows.map(r=><tr key={r.start}><td>{stamp(r.start)}</td><td>{n.format(r.observed_kw)}</td><td>{n.format(r.forecast_kw)}</td><td>{n.format(r.seasonal_kw)}</td></tr>)}</tbody></table></div></details>
   </section>;
 }

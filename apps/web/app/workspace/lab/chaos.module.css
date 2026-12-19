@@ -1,6 +1,6 @@
-.lab{min-width:0}
-.grid{display:grid;grid-template-columns:minmax(260px,1fr) minmax(0,2.4fr);gap:1rem;align-items:start}
-.constraints,.stage{min-width:0;border:1px solid var(--border);border-radius:8px;background:#fffaf3;padding:clamp(.8rem,1.4vw,1.4rem)}
+.lab{min-width:0;container-type:inline-size}
+.grid{display:grid;grid-template-columns:minmax(275px,1fr) minmax(0,2.4fr);gap:1rem;align-items:start}
+.constraints,.stage{min-width:0;margin-top:0;border:1px solid var(--border);border-radius:8px;background:#fffaf3;padding:clamp(.8rem,1.4vw,1.4rem)}
 .constraints form,.constraints label{display:grid;gap:.45rem}
 .constraints form{gap:.9rem}
 .constraints input,.constraints select{width:100%;max-width:100%}
@@ -8,7 +8,7 @@
 .constraints fieldset{min-width:0;border:1px solid var(--border);padding:.75rem;display:grid;gap:.65rem}
 .constraints .check{display:flex;align-items:flex-start;gap:.55rem}
 .constraints .check input{width:auto}
-.fields{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem;align-items:end}
 .clock{display:grid;grid-template-columns:1fr 1fr;gap:1rem;padding-bottom:1rem;border-bottom:1px solid var(--border)}
 .clock h2{color:var(--accent);margin:.3rem 0}
 .controls{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;justify-content:end}
@@ -26,5 +26,9 @@
 .table table{font-size:.88rem;min-width:480px}
 .stage h2{margin-top:1rem}.stage details{margin:1rem 0}
 .evaluation{border-top:1px solid var(--border);margin-top:1rem}
-@media(max-width:1000px){.grid{grid-template-columns:1fr}.clock{grid-template-columns:1fr}.controls{justify-content:flex-start}}
-@media(max-width:420px){.fields{grid-template-columns:1fr}.readings{grid-template-columns:1fr}.plot svg{min-height:170px}}
+@container(max-width:850px){.grid{grid-template-columns:1fr}.clock{grid-template-columns:1fr}.controls{justify-content:flex-start}}
+@container(max-width:420px){.fields{grid-template-columns:1fr}.readings{grid-template-columns:1fr}.plot svg{min-height:170px}}
+
+.readings > div { border: 1px solid var(--border); border-radius: 6px; }
+.readings dt { color: var(--muted); }
+.constraints input[type=datetime-local] { min-inline-size: 0; }

@@ -10,7 +10,7 @@ a { color: #36e5aa; }
 select { padding: .5rem; font: inherit; }
 section { margin-top: 2rem; }
 dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .75rem; }
-dl div { padding: 1rem; background: #111c29; }
+dl > div { min-width: 0; padding: 1rem; background: var(--panel); }
 dd { margin: .375rem 0 0; font-size: 1.5rem; font-variant-numeric: tabular-nums; }
 table { border-collapse: collapse; width: 100%; }
 caption { text-align: left; font-weight: bold; padding: 1rem 0; }

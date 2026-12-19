@@ -31,3 +31,9 @@
 .find-plan-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr)); gap: .75rem; margin-block: 1rem; }
 .find-plan-fields label { display: grid; align-content: start; gap: .35rem; }
 .find-plan-result { padding: .7rem 1rem; border-inline-start: 3px solid var(--accent); background: #fffcf6; }
+
+.site-intelligence .consumption-kpis {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+}
+.consumption-kpis > div { border: 1px solid var(--border); border-radius: 8px; }
+.consumption-kpis dt { color: var(--muted); }

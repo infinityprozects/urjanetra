@@ -86,7 +86,7 @@ function Investigation({ alert, revision, comparisonId, comparisonsReady, access
         </select>
       </label>}
       <p>{evidence.kind === "rising_demand" ? "Six consecutive scheduled readings show increasing excess relative to four previous matching weeks of simulated operation." : `Demand stayed above ${formatNumber.format(evidence.threshold_kw)} kW for ${evidence.duration_min} minutes.`}</p>
-      <EvidenceChart alert={evidence}/><details><summary>Supporting readings</summary><table>
+      <EvidenceChart alert={evidence}/><details><summary>Supporting readings</summary><div className="table-scroll" role="region" aria-label="Supporting meter readings" tabIndex={0}><table>
         <caption>Supporting simulated meter readings</caption>
         <thead>
           <tr><th scope="col">Interval start (IST)</th><th scope="col">Duration (min)</th><th scope="col">Room load (kW)</th><th scope="col">{alert.kind === "rising_demand" ? "Matched reference" : "Expected standby"} (kW)</th><th scope="col">Schedule</th></tr>
@@ -102,7 +102,7 @@ function Investigation({ alert, revision, comparisonId, comparisonsReady, access
             </tr>
           ))}
         </tbody>
-      </table></details>
+      </table></div></details>
       <h3>Likely causes to check</h3>
       <p>Confirm the cause with the room owner or a technician. The meter measures total room demand.</p>
       <ol>
@@ -121,14 +121,14 @@ function Investigation({ alert, revision, comparisonId, comparisonsReady, access
         {accessToken ? <p>The replay removes the injected load from the observed {alert.duration_min}-minute window and preserves the room’s normal scheduled and standby demand. Both sides use the same tariff for those intervals.</p> : <p>
           After confirming the room is empty, switch off equipment that can safely be turned off. This preview caps room demand at {formatNumber.format(preview.target_kw)} kW over the same {alert.duration_min}-minute window. It assumes enough discretionary load is available and essential equipment stays powered.
         </p>}
-        <table>
+        <div className="table-scroll" role="region" aria-label="Replay metrics" tabIndex={0}><table>
           <caption>Same-window simulated comparison</caption>
           <thead><tr><th scope="col">Metric</th><th scope="col">Observed simulation</th><th scope="col">Projected with correction</th></tr></thead>
           <tbody>
             <tr><th scope="row">Energy (kWh)</th><td>{formatNumber.format(estimate.observed_kwh)}</td><td>{formatNumber.format(estimate.projected_kwh)}</td></tr>
             <tr><th scope="row">Peak (kW)</th><td>{formatNumber.format(estimate.observed_peak_kw)}</td><td>{formatNumber.format(estimate.projected_peak_kw)}</td></tr>
           </tbody>
-        </table>
+        </table></div>
         <p>Simulated reduction of {formatNumber.format(estimate.estimated_avoided_kwh)} kWh and ₹{formatNumber.format(estimate.estimated_avoided_inr)}{accessToken ? (comparisonId ? " using the tariff saved with this replay" : " using the current site tariff") : ` at the demo tariff of ₹${formatNumber.format(preview.rate_inr_per_kwh)}/kWh`}.</p>
         {comparisonId ? (
           <Link className="case-link" href={{ pathname: "/workspace/optimization", query: { scope, comparison: comparisonId } }}>Open before-and-after comparison →</Link>
