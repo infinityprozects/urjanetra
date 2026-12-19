@@ -8,10 +8,10 @@ import type { DemoAlert } from "../demo-alert";
 const labels: Record<string, string> = { detected: "Detected", investigating: "Investigating", assigned: "Assigned", applied: "Action applied", verified: "Verified and closed", inconclusive: "Inconclusive" };
 const time = (stamp: string) => new Date(stamp).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" });
 export function caseName(kind?: string) { return kind === "rising_demand" ? "Rising operating demand" : "After-hours demand"; }
-export type CaseSummary = { id: string; kind: string; room_name: string; detected_ts: string; severity: string; excess_kwh: number; excess_inr: number; status: string; assignee: string; previous_id?: string };
+export type CaseSummary = { id: string; kind: string; room_name: string; detected_ts: string; severity: string; excess_kwh: number; excess_inr: number; status: string; assignee: string; previous_id?: string; occurrence_count: number; latest_detected_ts: string };
 type Entry = { activity?: string; actor_id?: string; status: string; assignee: string; finding: string; hypothesis?: string; note: string; virtual_ts: string; recorded_at: string; simulated_kwh?: number; simulated_inr?: number };
 export type Workflow = { status: string; version: number; assignee: string; next: string[]; history: Entry[] };
-export type Detail = DemoAlert & CaseSummary & { workflow: Workflow };
+export type Detail = DemoAlert & CaseSummary & { workflow: Workflow; occurrences: DemoAlert[] };
 const caseLink = (id: string) => `/workspace/investigations?scope=site&alert=${encodeURIComponent(id)}`;
 
 export function CaseQueue({ cases }: { cases: CaseSummary[] }) {
@@ -57,8 +57,7 @@ export function CaseWorkflow({ item, token, reload, updated, replaySaved }: { it
   const needsReplay = status === "applied" || status === "verified";
   return <section aria-label="Case management"><h2>Case management</h2>
     <p><strong>{labels[w.status]}</strong> · {w.assignee || "Unassigned"} · {item.severity} severity</p>
-    <p>Estimated excess in the evidence window: {item.excess_kwh.toFixed(2)} kWh · ₹{item.excess_inr.toFixed(2)} at the recorded tariff. High severity means at least half the observed energy exceeded the reference.</p>
-    {item.previous_id && <p><Link href={caseLink(item.previous_id)}>Open previous occurrence in this room</Link></p>}
+    <p>Estimated excess across case occurrences: {item.excess_kwh.toFixed(2)} kWh · ₹{item.excess_inr.toFixed(2)} at the recorded tariff. High severity means at least half the observed energy exceeded the reference.</p>
     <h3>Case history</h3><ol><li>Detected · {time(item.detected_ts)} IST</li>{w.history.map((e, i) => <li key={i}>
       <strong>{e.activity ? (e.activity === "submitted" ? "Technician findings submitted" : "Technician working") : labels[e.status]}</strong> · {time(e.virtual_ts)} IST · {e.assignee || "Site operator"} · {hypothesisName(e.hypothesis)} · Finding: {e.finding.replace("_", " ")}
       <p>{e.note}</p>{e.simulated_kwh !== undefined && <p>Matched replay: {e.simulated_kwh.toFixed(2)} kWh · ₹{e.simulated_inr?.toFixed(2)} simulated saving.</p>}
@@ -69,10 +68,10 @@ export function CaseWorkflow({ item, token, reload, updated, replaySaved }: { it
       <label>Cause checked <select value={hypothesis} onChange={e => setHypothesis(e.target.value)}>{["other", "primary", "alternative"].map(k => <option key={k} value={k}>{hypothesisName(k)}</option>)}</select></label>
       <label>Technician finding <select value={finding} onChange={e => setFinding(e.target.value)}><option value="unknown">Undetermined</option><option value="confirmed">Confirmed by check</option><option value="ruled_out">Ruled out by check</option></select></label>
       <label>Evidence or technician note <textarea required maxLength={1000} value={note} onChange={e => setNote(e.target.value)} /></label>
-      {needsReplay && !replaySaved && <p>Use Preview corrective action above to save a matched replay first.</p>}
+      {needsReplay && !replaySaved && <p>Approve the corrective replay above to save it before updating the case.</p>}
       {status === "verified" && <p>Closing verifies the simulated replay. Record the technician’s confirmed finding and the evidence supporting it.</p>}
       <button disabled={!note.trim() || (needsReplay && !replaySaved) || (status === "verified" && finding !== "confirmed")}>Save case update</button>
     </fieldset></form>
     {error && <p role="alert">{error} <button onClick={reload}>Reload case</button></p>}
-    <Link href="/workspace/investigations?scope=site">Back to case queue</Link></section>;
+    <Link className="case-link" href="/workspace/investigations?scope=site">← Back to case queue</Link></section>;
 }

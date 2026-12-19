@@ -1,5 +1,6 @@
 export type DemoAlert = {
   id: string;
+  occurrence_count?: number;
   kind?: "after_hours" | "rising_demand";
   room_name: string;
   detected_ts: string;

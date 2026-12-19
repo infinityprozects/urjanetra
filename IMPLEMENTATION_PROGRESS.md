@@ -4,6 +4,10 @@ The deployed prototype has 11 pages and uses Vercel, FastAPI on Render, and Supa
 
 ## Latest local verification
 
+Investigation Auto-Triage groups observed occurrences by run, room and alert type. The case keeps its first alert as the workflow and replay anchor. The case shows first/latest detection, per-occurrence readings and suggested checks. Signed-in recurrence after closure opens a linked case. The demo groups persisted events in its isolated session, with case workflow transitions available on signed-in sites. The approval panel saves a replay for the first observed window and links to Optimization.
+
+Local verification used the frontend API with a fresh campus demo session. Two separate Lab events produced one case with two evidence sets after reload. Approval saved a replay that reopened in Optimization. Simulated usage fell from 1.05 to 0.05 kWh and the replay estimated ₹7.98 in savings. All 79 backend tests and the frontend type check passed. Signed-in grouping, closure and repeat-link resolution were covered by automated tests. Visual browser verification was unavailable.
+
 The 19 December Earth & Circuit redesign covers all 11 product routes. The landing page, account screens and workspace share the URJAनेत्र wordmark. The verification log below records which redesigned flows were exercised locally.
 
 - The site workflow includes room forecasts, matched historical comparisons, reviewed blueprint outlines, multi-room budget and capacity approvals, saved-tariff billing and authenticated technician assignments. The local API suite passed all 76 tests. Apply the account casework migration for technician history in a new environment.

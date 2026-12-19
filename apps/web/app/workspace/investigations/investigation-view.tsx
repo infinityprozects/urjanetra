@@ -18,11 +18,15 @@ const formatTime = new Intl.DateTimeFormat("en-IN", {
 });
 const formatNumber = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
 
-function Investigation({ alert, revision, comparisonId, comparisonsReady, accessToken, replay, reload, workflow, status, severity }: {
-  workflow?:ReactNode; status?:string; severity?:string; alert: DemoAlert; revision: number; comparisonId?: string; comparisonsReady?: boolean;
+function Investigation({ alert, revision, comparisonId, comparisonsReady, accessToken, replay, reload, workflow, status, severity, occurrences, previousId }: {
+  occurrences: DemoAlert[]; previousId?: string; workflow?:ReactNode; status?:string; severity?:string; alert: DemoAlert; revision: number; comparisonId?: string; comparisonsReady?: boolean;
   accessToken?: string; replay?: Comparison; reload: () => void;
 }) {
-  const { causes, preview } = alert.investigation;
+  const [evidenceId, setEvidenceId] = useState(alert.id);
+  const evidence = occurrences.find(item => item.id === evidenceId) ?? alert;
+  const latest = occurrences.at(-1) ?? alert;
+  const { causes } = evidence.investigation;
+  const { preview } = alert.investigation;
   const scope = accessToken ? "site" : "demo";
   const estimate = replay ? {
     observed_kwh: replay.original.energy_kwh, projected_kwh: replay.corrected.energy_kwh,
@@ -65,15 +69,30 @@ function Investigation({ alert, revision, comparisonId, comparisonsReady, access
 
   return (
     <><section className="incident-evidence" aria-labelledby="investigation-title">
-      <h2 id="investigation-title">{caseName(alert.kind)}</h2><strong>{alert.room_name}</strong> · {formatTime.format(new Date(alert.detected_ts))} IST<p><span className="case-badge">{status??"Detected"}</span> {severity&&<span className="case-badge">Severity · {severity}</span>}</p>
-      <p>Detected {formatTime.format(new Date(alert.detected_ts))} IST. {alert.kind === "rising_demand" ? "Six consecutive scheduled readings show increasing excess relative to four previous matching weeks of simulated operation. The meter cannot identify the cause." : `Demand stayed above ${formatNumber.format(alert.threshold_kw)} kW for ${alert.duration_min} minutes.`}</p>
-      <EvidenceChart alert={alert}/><details><summary>Supporting readings</summary><table>
+      <header className="case-heading">
+        <p className="case-meta"><span className="case-badge">{status ?? "Detected"}</span>
+          {severity && <span className="case-badge">Severity · {severity}</span>}</p>
+        <h2 id="investigation-title">{alert.room_name}</h2>
+        <p>{caseName(alert.kind)} · {occurrences.length} {occurrences.length === 1 ? "occurrence" : "occurrences"}</p>
+        <dl className="case-timestamps">
+          <div><dt>First detected</dt><dd>{formatTime.format(new Date(alert.detected_ts))} IST</dd></div>
+          <div><dt>Latest detection</dt><dd>{formatTime.format(new Date(latest.detected_ts))} IST</dd></div>
+        </dl>
+        {previousId && <Link className="case-link" href={{ pathname: "/workspace/investigations", query: { scope, alert: previousId } }}>View earlier case →</Link>}
+      </header>
+      {occurrences.length > 1 && <label className="case-occurrence">Readings for occurrence
+        <select value={evidence.id} onChange={event => setEvidenceId(event.target.value)}>
+          {occurrences.map((item, index) => <option key={item.id} value={item.id}>{index + 1} · {formatTime.format(new Date(item.detected_ts))} IST</option>)}
+        </select>
+      </label>}
+      <p>{evidence.kind === "rising_demand" ? "Six consecutive scheduled readings show increasing excess relative to four previous matching weeks of simulated operation." : `Demand stayed above ${formatNumber.format(evidence.threshold_kw)} kW for ${evidence.duration_min} minutes.`}</p>
+      <EvidenceChart alert={evidence}/><details><summary>Supporting readings</summary><table>
         <caption>Supporting simulated meter readings</caption>
         <thead>
           <tr><th scope="col">Interval start (IST)</th><th scope="col">Duration (min)</th><th scope="col">Room load (kW)</th><th scope="col">{alert.kind === "rising_demand" ? "Matched reference" : "Expected standby"} (kW)</th><th scope="col">Schedule</th></tr>
         </thead>
         <tbody>
-          {alert.readings.map((reading) => (
+          {evidence.readings.map((reading) => (
             <tr key={reading.start_ts}>
               <th scope="row">{formatTime.format(new Date(reading.start_ts))}</th>
               <td>{reading.duration_s / 60}</td>
@@ -90,12 +109,15 @@ function Investigation({ alert, revision, comparisonId, comparisonsReady, access
         {causes.map((cause) => (
           <li key={cause.title}>
             <strong>{cause.title}</strong>
-            <p>{cause.evidence} {cause.check}</p>
+            <p>{cause.evidence}</p><p><strong>Suggested check</strong> · {cause.check}</p>
           </li>
         ))}
       </ol>
-      </section><aside className="incident-actions"><h2>Corrective action</h2><p>Review the simulated correction for {alert.room_name}.</p><details>
-        <summary className="preview-action">Preview correction →</summary>
+      </section><aside className="incident-actions"><p className="case-meta"><span className="case-badge">{comparisonId ? "Replay saved" : accessToken ? replay ? "Ready for review" : "Preview unavailable" : comparisonsReady ? "Ready for review" : "Approval unavailable"}</span></p>
+        <h2>Corrective replay</h2>
+        <p>Review the simulated correction for {alert.room_name}.</p>
+        {occurrences.length > 1 && <p>The replay uses the first occurrence in this case, detected {formatTime.format(new Date(alert.detected_ts))} IST.</p>}
+        {(!accessToken || replay) && <div className="case-replay">
         {accessToken ? <p>The replay removes the injected load from the observed {alert.duration_min}-minute window and preserves the room’s normal scheduled and standby demand. Both sides use the same tariff for those intervals.</p> : <p>
           After confirming the room is empty, switch off equipment that can safely be turned off. This preview caps room demand at {formatNumber.format(preview.target_kw)} kW over the same {alert.duration_min}-minute window. It assumes enough discretionary load is available and essential equipment stays powered.
         </p>}
@@ -109,7 +131,7 @@ function Investigation({ alert, revision, comparisonId, comparisonsReady, access
         </table>
         <p>Simulated reduction of {formatNumber.format(estimate.estimated_avoided_kwh)} kWh and ₹{formatNumber.format(estimate.estimated_avoided_inr)}{accessToken ? (comparisonId ? " using the tariff saved with this replay" : " using the current site tariff") : ` at the demo tariff of ₹${formatNumber.format(preview.rate_inr_per_kwh)}/kWh`}.</p>
         {comparisonId ? (
-          <Link className="button" href={{ pathname: "/workspace/optimization", query: { scope, comparison: comparisonId } }}>Compare original and corrected runs</Link>
+          <Link className="case-link" href={{ pathname: "/workspace/optimization", query: { scope, comparison: comparisonId } }}>Open before-and-after comparison →</Link>
         ) : !accessToken && !comparisonsReady ? (
           <p>Applying a correction requires the demo corrections migration in Supabase.</p>
         ) : (
@@ -120,12 +142,12 @@ function Investigation({ alert, revision, comparisonId, comparisonsReady, access
               {alert.kind === "rising_demand" ? "Confirm the simulated correction preserves the scheduled workload." : "Confirm the room is unoccupied and the simulated load is safe to switch off."}
             </label>
             <button type="button" disabled={!confirmed || pending || Boolean(accessToken && !replay?.tariff)} onClick={() => void applyCorrection()}>
-              {pending ? "Applying…" : "Apply in simulation"}
+              {pending ? "Saving replay…" : "Approve simulated fix"}
             </button>
             {applyError && <p role="alert">{applyError} <button onClick={() => { setApplyError(""); setConfirmed(false); reload(); }}>Reload investigation</button></p>}
           </div>
         )}
-      </details>
+      </div>}
       {!accessToken && alert.id.startsWith("after-hours:classroom:") && <CorrectiveTask alertId={alert.id} comparisonId={comparisonId} />}
     {workflow}</aside></>
   );
@@ -151,7 +173,7 @@ function RunInvestigations({ alertId, accessToken }: { alertId?: string; accessT
     revision: number;
     cases?: CaseSummary[];
     selected?: Detail;
-    alerts?: DemoAlert[];
+    case_groups?: DemoAlert[][];
     comparisons?: { id: string; alert_id: string }[];
     comparisons_ready?: boolean;
     replay_preview?: Comparison;
@@ -202,24 +224,32 @@ function RunInvestigations({ alertId, accessToken }: { alertId?: string; accessT
     });
   }
 
-  const alerts = run?.alerts;
-  const selected = run?.selected ?? (alertId?alerts?.find(alert=>alert.id===alertId):alerts?.[0]);
+  const groups = run?.case_groups ?? [];
+  const demoGroup = alertId ? groups.find(group => group.some(alert => alert.id === alertId)) : groups[0];
+  const selected = run?.selected ?? demoGroup?.[0];
+  const queue = site ? run?.cases ?? [] : groups.map(group => ({
+    ...group[0], occurrence_count: group.length, status: "detected", severity: "",
+  }));
   const comparisonId = run?.replay_saved ? run.replay_preview?.id : run?.comparisons?.find((item) => item.alert_id === selected?.id)?.id;
   return (
     <main id="main-content">
-      {site && <p><Link href="/workspace">Open site Overview</Link> · <Link href="/workspace/investigations?scope=demo">Campus demo investigations</Link></p>}
+      <nav className="case-links" aria-label="Investigation shortcuts">
+        <Link className="case-link" href={site ? "/workspace" : "/workspace?scope=demo"}>← Overview</Link>
+        <Link className="case-link" href={site ? "/workspace/lab?scope=site" : "/workspace/lab?scope=demo"}>Open Simulation Lab →</Link>
+        {site && <Link className="case-link" href="/workspace/investigations?scope=demo">Campus demo →</Link>}
+      </nav>
       {error && <p role="alert">{error} <button onClick={() => { setError(""); setRetry((value) => value + 1); }}>Retry</button></p>}
       {run === undefined && !error && <p role="status">Loading recent meter alerts…</p>}
       <div className="incident-work"><aside className="incident-list"><h2>Incident queue</h2>
         <input type="search" aria-label="Search cases" placeholder="Search cases" value={query} onChange={e=>search(e.target.value)}/>
         <select aria-label="Filter case status" value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All statuses</option>
           {[...new Set(site?(run?.cases??[]).map(c=>c.status):["detected"])].map(s=><option key={s} value={s}>{s}</option>)}</select>
-        {(site?run?.cases??[]:(alerts??[]).map(a=>({...a,status:"detected",severity:""}))).filter(c=>(filter==="all"||filter===c.status)&&
+        {queue.filter(c=>(filter==="all"||filter===c.status)&&
           [c.room_name,caseName(c.kind),c.status,c.severity].join(" ").toLowerCase().includes(query.toLowerCase())).map(c=>
           <Link key={c.id} aria-current={selected?.id===c.id?"page":undefined} href={{pathname:"/workspace/investigations",query:{scope:site?"site":"demo",alert:c.id}}}>
-            <strong>{c.room_name} · {caseName(c.kind)}</strong><small>{c.status}{c.severity&&" · "+c.severity}</small></Link>)}
+            <strong>{c.room_name} · {caseName(c.kind)}</strong><small>{c.status}{c.severity&&" · "+c.severity} · {c.occurrence_count} {c.occurrence_count === 1 ? "occurrence" : "occurrences"}</small></Link>)}
         </aside>{!selected&&run!==undefined&&<section><h2>{alertId?"Case unavailable":"No case selected"}</h2><p>{site&&run===null?<Link href="/setup">Set up your site</Link>:<Link href={site?"/workspace/lab":"/workspace/lab?scope=demo"}>Open Simulation Lab</Link>}</p></section>}
-      {run && selected && <Investigation key={selected.id} alert={selected} revision={run.revision} comparisonId={comparisonId} comparisonsReady={run.comparisons_ready} accessToken={accessToken} replay={run.replay_preview} reload={() => setRetry((value) => value + 1)} status={run.selected?.status} severity={run.selected?.severity} workflow={run.selected && accessToken && <CaseWorkflow key={`${run.selected.id}:${run.selected.workflow.version}`} item={run.selected} updated={acceptWorkflow} token={accessToken} replaySaved={Boolean(run.replay_saved)} reload={() => { setError(""); setRetry(v => v + 1); }} />} />}</div>
+      {run && selected && <Investigation key={selected.id} alert={selected} occurrences={run.selected?.occurrences ?? demoGroup ?? [selected]} previousId={run.selected?.previous_id} revision={run.revision} comparisonId={comparisonId} comparisonsReady={run.comparisons_ready} accessToken={accessToken} replay={run.replay_preview} reload={() => setRetry((value) => value + 1)} status={run.selected?.status} severity={run.selected?.severity} workflow={run.selected && accessToken && <CaseWorkflow key={`${run.selected.id}:${run.selected.workflow.version}`} item={run.selected} updated={acceptWorkflow} token={accessToken} replaySaved={Boolean(run.replay_saved)} reload={() => { setError(""); setRetry(v => v + 1); }} />} />}</div>
     </main>
   );
 }

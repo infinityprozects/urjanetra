@@ -113,9 +113,30 @@ class WorkflowTests(TestCase):
     def test_index_includes_old_occurrences_and_links_previous_incident(self):
         earlier = {**self.event, "id": str(UUID(int=4)), "starts_at": "2026-12-17T18:20:00Z",
                    "ends_at": "2026-12-17T18:50:00Z"}
+        earlier["meter_context"] = {**earlier["meter_context"], "casework": {
+            "status": "inconclusive", "version": 1, "assignee": "",
+            "history": [{"status": "inconclusive", "virtual_ts": "2026-12-17T19:00:00Z"}],
+        }}
         run = {**self.run, "events": [self.event] * 30}
         with patch("app.account_runs._load_run", return_value=(run, None)), patch("app.demo_runs._store", return_value=[self.event, earlier]) as store:
             result = read_cases(None, None)
             self.assertEqual([c["id"] for c in result["cases"]], [EVENT, earlier["id"]])
             self.assertEqual(result["cases"][0]["previous_id"], earlier["id"])
             self.assertEqual(store.call_args.args[1]["run_id"], "eq." + RUN)
+
+
+    def test_repeat_link_opens_root_workflow_and_replay(self):
+        repeat_id = str(UUID(int=5))
+        repeat = {**self.event, "id": repeat_id, "starts_at": "2026-12-18T20:00:00Z",
+                  "ends_at": "2026-12-18T20:30:00Z"}
+        run = {**self.run, "events": [repeat, self.event], "virtual_ts": "2026-12-18T20:30:00Z"}
+        with patch("app.account_runs._load_run", return_value=(run, None)), \
+             patch("app.account_runs._saved_replays", return_value=[]) as saved, \
+             patch("app.account_runs._comparison", return_value={"id": EVENT}) as preview:
+            result = read_cases(UUID(repeat_id), None)
+        case, = result["cases"]
+        self.assertEqual(case["id"], EVENT)
+        self.assertEqual(case["occurrence_count"], 2)
+        self.assertEqual([entry["id"] for entry in result["selected"]["occurrences"]], [EVENT, repeat_id])
+        saved.assert_called_once_with(None, EVENT)
+        self.assertEqual(preview.call_args.args[-1], EVENT)

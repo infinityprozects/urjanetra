@@ -35,3 +35,18 @@
 .evidence-chart figcaption{font:650 1.25em var(--serif)}.evidence-chart svg{display:block;width:100%}.evidence-chart line{stroke:#e0d8ca}.evidence-chart text{fill:var(--ink);font-size:13px}
 @media(max-width:1180px){.incident-work{grid-template-columns:minmax(170px,.8fr) minmax(0,1.8fr)}.incident-actions{grid-column:2}.allocation-pair{gap:.5em}}
 @media(max-width:720px){.planning-tabs{flex-wrap:wrap}.planning-tabs a{flex:1 1 45%;font-size:.9em}.incidents-page .planning-tabs a{flex:1 1 auto}.allocation-work,.incident-work{grid-template-columns:minmax(0,1fr)}.incident-actions{grid-column:auto}.incident-actions,.incident-evidence{border:0;padding:0}.allocation-result{overflow-x:auto}.allocation-pair{grid-template-columns:1fr}.plan-source{flex-wrap:wrap}.allocation-map .building-stage{height:220px}}
+
+.case-links { display: flex; flex-wrap: wrap; gap: .65rem; margin-bottom: 1.25rem; }
+.case-link { display: inline-block; padding: .55rem .8rem; border: 1px solid var(--border); border-radius: .45rem; color: var(--ink); background: #fff8ed; font-weight: 650; text-underline-offset: .2em; }
+.case-link:hover, .case-link:focus-visible { border-color: var(--accent); }
+.case-meta, .case-timestamps { display: flex; flex-wrap: wrap; gap: .6rem 1.25rem; }
+.case-meta { margin-top: 0; }
+.case-heading h2 { margin-bottom: .35rem; }
+.case-heading h2 + p { margin-top: 0; }
+.case-timestamps dt { font-weight: 650; }
+.case-timestamps dd { margin: .2rem 0 0; color: var(--muted); }
+.case-occurrence { display: grid; gap: .4rem; margin-top: 1rem; font-weight: 650; }
+.incident-actions { border: 1px solid var(--border); border-radius: .65rem; padding: 1rem; background: #fff8ed; }
+.case-replay { overflow-wrap: anywhere; }
+.case-replay table { width: 100%; }
+.case-replay .apply-correction button { margin-top: .6rem; }

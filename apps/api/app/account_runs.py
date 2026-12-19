@@ -28,6 +28,7 @@ from .site_billing import monthly_site_bill
 from .clock import parse_timestamp
 from .corrections import compare_site_correction
 from .investigations import detect_rising_demand, investigate_after_hours, matched_reference
+from .triage import group_occurrences, grouped_alerts, occurrence_summary
 from .casework import CaseUpdate, STEPS, advance_case, case_state
 from .simulation import INTERVAL_SECONDS, OFFSET_SECONDS, shift_affects, LoadEvent, Room, is_scheduled, room_load_components, room_reading
 from .site_setup import ApprovedShift, SavedTariff, Site, configured_rooms, read_site
@@ -169,7 +170,7 @@ def _case_evidence(event, now_s):
     fraction = excess_kwh / observed if observed else 0
     investigation = investigate_after_hours(alert, context["rate"])
     investigation["preview"]["estimated_avoided_inr"] = cost
-    return {**alert, "id": event["id"], "kind": alert.get("kind", "after_hours"), "room_name": load.meter_room.name,
+    return {**alert, "id": event["id"], "kind": alert.get("kind", "after_hours"), "room_name": load.meter_room.name, "room_id": str(event["room_id"]),
             "severity": "high" if fraction >= 0.5 else "moderate", "excess_kwh": excess_kwh, "excess_inr": cost,
             "investigation": investigation}
 
@@ -191,7 +192,7 @@ def _view(run, site):
         })
         alert = _case_evidence(event, now_s)
         if alert:
-            alerts.append(alert)
+            alerts.append((alert, case_state(event)))
     shifts = _run_shifts(run, site)
     reading = read_site(site, now, tuple(loads_today), shifts)
     reading["supply_allocations"] = [a.model_dump(mode="json", exclude={"moves"}) for a in _allocations(run, site) if a.end > local_day]
@@ -202,7 +203,7 @@ def _view(run, site):
     ]
     return {"id": run["id"], "revision": run["revision"], "speed": run["speed"], "running": run["running"],
             "snapshot": reading, "events": events,
-            "alerts": sorted(alerts, key=lambda alert: alert["detected_ts"], reverse=True)}
+            "alerts": grouped_alerts(group_occurrences(alerts))}
 
 
 def _schedule(credentials, change):
@@ -300,9 +301,9 @@ def read_account_run(alert: Optional[UUID] = None,
                      credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer)):
     run, site = _load_run(credentials, selected=alert)
     view = _view(run, site)
-    if alert and any(item["id"] == str(alert) for item in view["alerts"]):
+    if alert and (preview := _comparison(run, site, str(alert))):
         saved = _saved_replays(credentials, alert)
-        view["replay_preview"] = saved[0] if saved else _comparison(run, site, str(alert))
+        view["replay_preview"] = saved[0] if saved else preview
         view["replay_saved"] = bool(saved)
     return view
 
@@ -321,24 +322,31 @@ def read_cases(alert: Optional[UUID] = None, credentials: Optional[HTTPAuthoriza
             if len(page) < 100:
                 break
             filters["id"] = "gt." + page[-1]["id"]
-    cases, detail, previous = [], None, {}
+    cases, detail = [], None
     now_s = parse_timestamp(run["virtual_ts"]).timestamp()
-    for event in sorted(events, key=lambda e: (parse_timestamp(e["starts_at"]), e["id"])):
-        evidence = _case_evidence(event, now_s)
-        if evidence is None:
-            continue
-        state = case_state(event)
-        key = (event["room_id"], evidence["kind"])
-        summary = {k: evidence[k] for k in ("id", "room_name", "kind", "severity", "excess_kwh", "excess_inr", "detected_ts")}
-        summary.update(status=state["status"], assignee=state["assignee"], previous_id=previous.get(key))
+    entries = [(evidence, case_state(event)) for event in events
+               if (evidence := _case_evidence(event, now_s))]
+    for group in group_occurrences(entries):
+        occurrences = group["occurrences"]
+        evidence, state = occurrences[0], group["state"]
+        summary = {k: evidence[k] for k in ("id", "room_name", "kind", "detected_ts")}
+        summary.update(
+            severity="high" if any(item["severity"] == "high" for item in occurrences) else "moderate",
+            excess_kwh=sum(item["excess_kwh"] for item in occurrences),
+            excess_inr=sum(item["excess_inr"] for item in occurrences),
+            status=state["status"], assignee=state["assignee"], previous_id=group["previous_id"],
+            **occurrence_summary(occurrences),
+        )
         cases.append(summary)
-        previous[key] = event["id"]
-        if str(alert) == event["id"]:
-            detail = {**evidence, **summary, "workflow": {**state, "next": STEPS[state["status"]]}}
-    result = {"revision": run["revision"], "cases": list(reversed(cases)), "selected": detail}
+        if any(item["id"] == str(alert) for item in occurrences):
+            detail = {**evidence, **summary, "occurrences": occurrences,
+                      "workflow": {**state, "next": STEPS[state["status"]]}}
+    result = {"revision": run["revision"], "cases": cases, "selected": detail}
     if detail:
-        saved = _saved_replays(credentials, alert)
-        result.update(replay_preview=saved[0] if saved else _comparison({**run, "events": events}, site, str(alert)), replay_saved=bool(saved))
+        anchor = detail["id"]
+        saved = _saved_replays(credentials, anchor)
+        result.update(replay_preview=saved[0] if saved else _comparison({**run, "events": events}, site, anchor),
+                      replay_saved=bool(saved))
     return result
 
 

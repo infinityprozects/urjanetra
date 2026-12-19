@@ -98,7 +98,7 @@ export default function Overview({ sector, picker, reading, run, token, owner, e
               <Link key={alert.id} href={investigations + "&alert=" + encodeURIComponent(alert.id)}>
                 <TriangleAlert size={22}/>
                 <strong>{alert.room_name}</strong><time>{time.format(Date.parse(alert.detected_ts))} IST</time>
-                <small>{kind(alert)} · {number.format(alert.observed_avg_kw)} kW over {alert.duration_min} min</small>
+                <small>{kind(alert)}{(alert.occurrence_count ?? 0) > 1 && ` · ${alert.occurrence_count} occurrences`} · {number.format(alert.observed_avg_kw)} kW over {alert.duration_min} min</small>
               </Link>) : <p>{run ? "No alerts detected in this run." : "Meter alerts are available during a site or campus run."}</p>}
             {run && <Link href={investigations}>View investigations <ArrowRight size={16}/></Link>}
           </div>

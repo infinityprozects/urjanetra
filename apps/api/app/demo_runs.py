@@ -14,6 +14,7 @@ from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, model_validator
 
 from .room_forecast import room_forecast
+from .triage import group_occurrences, grouped_alerts
 from .alerts import after_hours_alerts
 from .billing import Tariff, bill_inputs, month_bounds
 from .bill_review import MAX_BYTES, BillFields, parse_bill_in_worker, reconcile_bill
@@ -161,23 +162,11 @@ def _view(row):
         "order": "starts_at.desc",
     }, resource="demo_run_events")
     loads = tuple(_load_event(event) for event in events)
-    first_tick = int(lookback.timestamp()) // INTERVAL_SECONDS
-    current_tick = int(now.timestamp()) // INTERVAL_SECONDS
     observed_snapshot = snapshot(row["sector"], now, loads)
-    alerts = []
-    recent_alert_cutoff = now - timedelta(hours=24)
-    for room in PRESETS[row["sector"]][1]:
-        readings = (
-            room_reading(row["sector"], room, tick, loads)
-            for tick in range(first_tick, current_tick)
-        )
-        for alert in after_hours_alerts(readings):
-            if _timestamp(alert["detected_ts"]) > recent_alert_cutoff:
-                alerts.append({
-                    **alert,
-                    "room_name": room.name,
-                    "investigation": investigate_after_hours(alert, observed_snapshot["rate_inr_per_kwh"]),
-                })
+    rate = observed_snapshot["rate_inr_per_kwh"]
+    cutoff = now - timedelta(hours=24)
+    alerts = [alert for alert in _observed_occurrences(row["sector"], events, int(now.timestamp()), rate)
+              if _timestamp(alert["detected_ts"]) > cutoff]
     return {
         "id": row["id"],
         "revision": clock.revision,
@@ -191,8 +180,50 @@ def _view(row):
             "status": "scheduled" if now < _timestamp(event["starts_at"])
             else "active" if now < _timestamp(event["ends_at"]) else "ended",
         } for event in events],
-        "alerts": sorted(alerts, key=lambda alert: alert["detected_ts"], reverse=True),
+        "alerts": grouped_alerts(group_occurrences((alert, {}) for alert in alerts)),
     }
+
+
+def _observed_occurrences(sector, events, now_s, rate):
+    rooms = {room.id: room for room in PRESETS[sector][1]}
+    for event in events:
+        load = _load_event(event)
+        room = rooms.get(load.room_id)
+        if room is None:
+            continue
+        readings = (room_reading(sector, room, tick, (load,))
+                    for tick in range(load.start_s // INTERVAL_SECONDS,
+                                      min(load.end_s, now_s) // INTERVAL_SECONDS))
+        for alert in after_hours_alerts(readings):
+            yield {**alert, "room_name": room.name,
+                   "investigation": investigate_after_hours(alert, rate)}
+
+
+def _demo_occurrences(row, alert_id=None):
+    now_s = int(_clock(row).virtual_time(datetime.now(timezone.utc)).timestamp())
+    sector = row["sector"]
+    filters = {
+        "run_id": f'eq.{row["id"]}',
+        "created_revision": f'lte.{row["revision"]}',
+        "order": "id",
+        "limit": "100",
+    }
+    if alert_id:
+        try:
+            room_id, start = alert_id.removeprefix("after-hours:").rsplit(":", 1)
+            stamp = datetime.fromtimestamp(int(start), timezone.utc).isoformat()
+        except (ValueError, OverflowError, OSError):
+            return []
+        filters.update(room_id=f"eq.{room_id}", starts_at=f"eq.{stamp}")
+    rate = snapshot(sector, datetime.fromtimestamp(now_s, timezone.utc))["rate_inr_per_kwh"]
+    occurrences = []
+    while True:
+        events = _store("GET", filters, resource="demo_run_events")
+        occurrences.extend(alert for alert in _observed_occurrences(sector, events, now_s, rate)
+                           if not alert_id or alert["id"] == alert_id)
+        if len(events) < 100:
+            return occurrences
+        filters["id"] = "gt." + events[-1]["id"]
 
 
 @router.get("/accountability")
@@ -225,7 +256,7 @@ def change_demo_task(change: TaskChange, x_demo_session: str = Header(pattern=r"
             raise HTTPException(422, "Enter an assignee name.")
         if task:
             raise HTTPException(409, "This investigation already has an assigned task.")
-        alert = next((item for item in _view(row)["alerts"] if item["id"] == change.alert_id and item["room_id"] == "classroom"), None)
+        alert = next((item for item in _demo_occurrences(row, change.alert_id) if item["room_id"] == "classroom"), None)
         if alert is None:
             raise HTTPException(404, "This classroom alert is unavailable in the current run.")
         created = _store("POST", {"on_conflict": "run_id,starts_at"}, {
@@ -264,6 +295,7 @@ def read_demo_run(x_demo_session: str = Header(pattern=r"^[0-9a-f]{64}$"), compa
     view = _view(row)
     if comparisons:
         saved = _comparisons(row)
+        view["case_groups"] = [group["occurrences"] for group in group_occurrences((alert, {}) for alert in _demo_occurrences(row))]
         view["comparisons"] = saved or []
         view["comparisons_ready"] = saved is not None
     return view
@@ -494,15 +526,14 @@ def _schedule_after_hours(row, filters, expected_revision):
 def _apply_correction(row, filters, change):
     if row["revision"] != change.revision:
         raise HTTPException(409, "The run changed. Reload the investigation and review it again.")
-    view = _view(row)
-    alert = next((item for item in view["alerts"] if item["id"] == change.alert_id), None)
+    alert = next(iter(_demo_occurrences(row, change.alert_id)), None)
     if alert is None:
         raise HTTPException(404, "This alert is unavailable in the current run.")
     result = _store("POST", {}, {
         "session_digest": filters["session_hash"].removeprefix("eq."),
         "expected_revision": change.revision,
         "window_start": alert["first_observed_ts"],
-        "demo_rate": view["snapshot"]["rate_inr_per_kwh"],
+        "demo_rate": alert["investigation"]["preview"]["rate_inr_per_kwh"],
     }, resource="rpc/apply_demo_correction")
     if result["status"] == "stale":
         raise HTTPException(409, "The run changed. Reload the investigation and review it again.")
