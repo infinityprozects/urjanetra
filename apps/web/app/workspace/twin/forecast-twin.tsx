@@ -1,5 +1,6 @@
 "use client";
 
+import ModeNav from "./mode-nav";
 import HourPlayer from "./hour-player";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -53,10 +54,12 @@ function ForecastView({ source, token }: { source: string; token?: string }) {
   }, [source, token, refresh]);
   const hour = data?.hours[index];
   const peak = data ? data.hours.reduce((best, h) => h.total_kw > best.total_kw ? h : best) : undefined;
+  const hotspot = hour && data?.rooms.reduce<string | undefined>((best, room) =>
+    !best || hour.rooms_kw[room.id] > hour.rooms_kw[best] ? room.id : best, undefined);
   const label = (h: Hour) => timestamp.format(new Date(h.starts_at)) + " IST";
   return <main id="main-content">
     <h1>Room demand forecast</h1>
-    <Link href={`/workspace/twin?view=live&source=${source}`}>Back to live Twin</Link>
+    <ModeNav mode="forecast" source={source}/>
     {error && <p role="alert">{error} <button onClick={() => setRefresh(refresh + 1)}>Retry</button></p>}
     {!data && !error && <p role="status">Calculating the next 24 full hours…</p>}
     {data && hour && peak && <section>
@@ -68,7 +71,7 @@ function ForecastView({ source, token }: { source: string; token?: string }) {
         <button onClick={() => setIndex(data.hours.indexOf(peak))}>Show peak hour</button></p>
       <HourPlayer label="Forecast hour" count={data.hours.length} index={index} select={setIndex} time={label(hour)} />
       <p>{label(hour)} · Hour {index + 1} of {data.hours.length} · Site average {number.format(hour.total_kw)} kW</p>
-      <RoomMap forecast scaleKw={Math.max(...data.hours.flatMap(h => Object.values(h.rooms_kw)))}
+      <RoomMap mode="forecast" source={source} markers={hotspot ? { [hotspot]: "#803bd1" } : undefined} scaleKw={Math.max(...data.hours.flatMap(h => Object.values(h.rooms_kw)))}
         rooms={data.rooms.map(room => ({ ...room, power_kw: hour.rooms_kw[room.id] }))} />
       <table><caption>Selected hour and forecast accuracy on {data.test_hours} held-out synthetic hours</caption>
         <thead><tr><th scope="col">Room</th><th scope="col">Forecast (kW)</th><th scope="col">Mean absolute error (kW)</th><th scope="col">Same hour last week error (kW)</th></tr></thead>

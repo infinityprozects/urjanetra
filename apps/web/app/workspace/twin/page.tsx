@@ -12,7 +12,7 @@ export default async function TwinPage({
 }) {
   const { comparison, view, cut, scope, source } = await searchParams;
   if (view === "history") return <HistoryTwin source={source && ["session","education","industrial","commercial","residential"].includes(source) ? source : "site"} />;
-  if (view === "optimized") return <OptimizedTwin />;
+  if (view === "optimized") return <OptimizedTwin source={source && ["session","education","industrial","commercial","residential"].includes(source) ? source : "site"} />;
   if (view === "forecast") {
     const allowed = ["site", "session", "education", "industrial", "commercial", "residential"];
     return <ForecastTwin key={source} source={source && allowed.includes(source) ? source : "education"} />;

@@ -48,6 +48,14 @@ async function proxy(request: NextRequest) {
       url.pathname = "/v1/demo/run/room-forecast";
       url.search = "";
     }
+    if (method === "GET" && view === "optimized-future") {
+      url.pathname = "/v1/demo/run/optimized-future";
+      url.search = "";
+      for (const key of ["room_id", "max_delay", "objective", "target_peak_kw"]) {
+        const value = query.get(key);
+        if (value !== null) url.searchParams.set(key, value);
+      }
+    }
     if (method === "GET" && query.get("view") === "submetering") {
       url.pathname = "/v1/demo/run/submetering";
       url.search = "";

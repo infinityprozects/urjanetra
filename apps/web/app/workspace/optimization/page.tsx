@@ -21,7 +21,7 @@ export default async function OptimizationPage({
     <Link key={id} aria-current={(view ?? "replays") === id ? "page" : undefined}
       href={{ pathname: "/workspace/optimization", query: { view: id, ...(source ? { scope: source } : {}) } }}>{label}</Link>)}</nav>
     {view === "rationing" ? <SiteRationing scope={source} cut={cut} />
-      : view === "budget" || (view === "schedule" && source === "demo") ? <AccountBudgetView key={`${source}:${as_of}`} scope={source} asOf={typeof as_of === "string" && /^\d+$/.test(as_of) ? as_of : undefined} />
-      : view === "schedule" ? <OptimizedTwin />
+      : view === "budget" ? <AccountBudgetView key={`${source}:${as_of}`} scope={source} asOf={typeof as_of === "string" && /^\d+$/.test(as_of) ? as_of : undefined} />
+      : view === "schedule" ? <OptimizedTwin source={source === "demo" ? "session" : "site"} />
       : <OptimizationView comparisonId={comparisonId} scope={source} />}</div></WorkPage>;
 }

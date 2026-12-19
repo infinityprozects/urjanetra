@@ -27,7 +27,6 @@ export default function Landing() {
             alt="Architectural model of a home, school, factory and office linked by orange energy paths." />
           <div className={styles.intro}>
             <h1><span>Energy in</span><span>perspective.</span></h1>
-            <p>Understand where power goes. Decide what changes.</p>
             <div className={styles.actions}>
               <Link className={styles.primary} href="/setup">Get started</Link>
               <Link className={styles.demo} href="/workspace/lab?scope=demo">Try demo</Link>

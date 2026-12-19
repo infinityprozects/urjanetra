@@ -55,7 +55,7 @@ async function proxy(request: NextRequest) {
     }
     if (intelligence && request.nextUrl.searchParams.has("room_id")) url.searchParams.set("room_id", request.nextUrl.searchParams.get("room_id")!);
     if (optimized) {
-      for (const key of ["room_id", "max_delay", "objective"]) {
+      for (const key of ["room_id", "max_delay", "objective", "target_peak_kw"]) {
         const value = request.nextUrl.searchParams.get(key);
         if (value !== null) url.searchParams.set(key, value);
       }

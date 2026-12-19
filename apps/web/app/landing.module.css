@@ -42,8 +42,7 @@
 }
 .intro h1 span { display: block; }
 .intro h1 span:last-child { color: var(--primary); transform: scaleX(1.085); transform-origin: left; width: fit-content; }
-.intro p { margin: 2.85cqw 0 2.40cqw; color: var(--ink); font-size: 1.52cqw; line-height: 1.4; font-weight: 520; letter-spacing: -.035em; }
-.actions { display: flex; align-items: center; gap: 2.5cqw; font-size: 1.35cqw; font-weight: 560; }
+.actions { margin-top: 7.378cqw; display: flex; align-items: center; gap: 2.5cqw; font-size: 1.35cqw; font-weight: 560; }
 .actions .primary { display: inline-flex; align-items: center; justify-content: center; width: 12.5cqw; min-height: 3.7cqw; color: #fffaf2; background: var(--primary); border-radius: 2px; }
 .actions .demo { text-decoration: underline; text-underline-offset: .39em; }
 .landing a:hover { text-decoration: underline; text-underline-offset: .22em; }
@@ -76,11 +75,7 @@
 
   .intro { top: 10.3svh; }
   .intro h1 { font-size: min(7.95cqw, 15.6svh); }
-  .intro p {
-    margin: min(2.85cqw, 6svh) 0 3.84svh;
-    font-size: max(14px, 2.43svh);
-  }
-  .actions { font-size: max(14px, 2.16svh); gap: 4svh; }
+  .actions { margin-top: calc(min(2.85cqw, 6svh) + 3.84svh + max(19.6px, 3.402svh)); font-size: max(14px, 2.16svh); gap: 4svh; }
   .actions .primary { width: max(120px, 20svh); min-height: max(38px, 5.91svh); }
 
   .sectors { bottom: 4.8svh; font-size: max(11px, 1.76svh); }
@@ -88,7 +83,6 @@
 }
 @media (min-width: 701px) and (max-width: 960px) and (min-aspect-ratio: 1280/801) {
   .model { width: min(84%, 160svh); }
-  .intro p { max-width: 36cqw; text-wrap: balance; }
 }
 @media (max-width: 700px) {
   .stage { aspect-ratio: auto; min-height: 100svh; }
@@ -100,8 +94,7 @@
   .main { display: flex; flex-direction: column; }
   .intro { position: static; padding: 28px 20px 0; order: 0; }
   .intro h1 { font-size: clamp(46px,13.8vw,86px); line-height: .96; }
-  .intro p { margin: 22px 0 18px; max-width: 32ch; font-size: 16px; line-height: 1.5; }
-  .actions { font-size: 16px; gap: 24px; }
+  .actions { margin-top: 64px; font-size: 16px; gap: 24px; }
   .actions .primary { min-width: 136px; min-height: 46px; }
   .actions .demo { display: inline-flex; align-items: center; min-height: 44px; }
   .model { position: static; order: 1; margin: 10px 0; }

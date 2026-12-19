@@ -3,7 +3,7 @@ from unittest import TestCase
 
 from app.billing import Tariff
 from app.room_forecast import room_forecast
-from app.schedule_preview import schedule_preview
+from app.schedule_preview import find_schedule, schedule_preview
 from app.simulation import Room
 
 
@@ -40,3 +40,30 @@ class SchedulePreviewTests(TestCase):
     def test_partial_window_crossing_horizon_cannot_be_moved(self):
         self.rooms = (Room("A", "A", 1, 8, ((0, 24),)),)
         self.assertIsNone(self.preview()["change"])
+
+    def test_find_plan_selects_feasible_room_with_shortest_delay(self):
+        rooms = (Room("fixed", "Fixed", 3, 0, ()), *self.rooms)
+        forecast = room_forecast("Site", "commercial", rooms, self.now)
+        baseline = find_schedule(forecast, "commercial", rooms, 0, "peak", self.tariff)
+        best = find_schedule(forecast, "commercial", rooms, 2, "peak", self.tariff)
+        target = (baseline["baseline"]["peak_kw"] + best["proposed"]["peak_kw"]) / 2
+        plan = find_schedule(forecast, "commercial", rooms, 2, "peak", self.tariff, target_peak_kw=target)
+        self.assertEqual(plan["rooms_considered"], 3)
+        self.assertIn(plan["room_id"], {"A", "B"})
+        self.assertLessEqual(plan["proposed"]["peak_kw"], target)
+        self.assertLessEqual(plan["change"]["delay_minutes"], best["change"]["delay_minutes"])
+        self.assertAlmostEqual(plan["baseline"]["energy_kwh"], plan["proposed"]["energy_kwh"])
+        for hour in forecast["hours"]:
+            self.assertGreater(hour["rooms_kw"]["fixed"], 0)
+        chosen = next(room for room in rooms if room.id == plan["room_id"])
+        self.assertEqual(plan["change"], schedule_preview(
+            forecast, "commercial", rooms, chosen, 2, "peak", self.tariff, target_peak_kw=target
+        )["change"])
+
+    def test_find_plan_preserves_valid_schedule_or_reports_best_effort(self):
+        forecast = room_forecast("Site", "commercial", self.rooms, self.now)
+        already_met = find_schedule(forecast, "commercial", self.rooms, 2, "peak", self.tariff, target_peak_kw=100)
+        self.assertIsNone(already_met["change"])
+        shortfall = find_schedule(forecast, "commercial", self.rooms, 2, "peak", self.tariff, target_peak_kw=0)
+        self.assertGreater(shortfall["proposed"]["peak_kw"], 0)
+        self.assertLess(shortfall["proposed"]["peak_kw"], shortfall["baseline"]["peak_kw"])

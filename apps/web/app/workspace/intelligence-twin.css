@@ -17,3 +17,17 @@
 .scene-tools{position:absolute;left:12px;top:14px;display:grid}.scene-tools button{background:#fffcf5}
 .twin-stage aside{margin:12px;align-self:start;box-shadow:0 4px 16px #58422d18}.close-room{float:right}.twin-stage dl{display:block}.twin-stage dl div{background:none;border-block-start:1px solid var(--border);padding:1em 0}.twin-stage dd{margin:0}.twin-stage aside .primary{width:100%}.room-trend{margin-block:1em}.room-trend svg,.room-trend input{width:100%;display:block}.room-trend input{padding:0}.room-trend small{display:block}
 @media(max-width:900px){.finger-main,.finger-lower{grid-template-columns:1fr}.finger-lower article+article{border:0;padding:0}.twin-stage{grid-template-columns:1fr}.building-stage{height:44svh}.twin-stage aside{margin:.6em}.twin-stage dl{display:flex;gap:2em}.twin-top h1{width:100%;margin:8px 0}.mode-links{font-size:.85em}.twin-top select{max-width:48%}.site-intelligence .page-heading select{min-width:0}}
+
+.twin-mode-map { min-width: 0; }
+.twin-mode-map .building-stage { height: clamp(260px, 43svh, 560px); border-radius: 8px; overflow: hidden; }
+.twin-map-controls { display: flex; gap: .6rem 1rem; flex-wrap: wrap; margin-bottom: .6rem; }
+.twin-legend { font-size: .86rem; }
+.building-stage[data-mode="history"] { background: radial-gradient(ellipse at 55% 40%, #edf2f9, #bac8dc); }
+.building-stage[data-mode="forecast"] { background: radial-gradient(ellipse at 55% 40%, #f5efff, #c6c1e8); }
+.building-stage[data-mode="optimized"] { background: radial-gradient(ellipse at 55% 40%, #ecf6ef, #b8d1c6); }
+
+.find-plan { margin-block: 1.25rem; padding: clamp(1rem, 2vw, 1.5rem); border: 1px solid var(--border); border-radius: 8px; background: #fffcf6; }
+.find-plan h2 { margin-top: 0; }
+.find-plan-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr)); gap: .75rem; margin-block: 1rem; }
+.find-plan-fields label { display: grid; align-content: start; gap: .35rem; }
+.find-plan-result { padding: .7rem 1rem; border-inline-start: 3px solid var(--accent); background: #fffcf6; }

@@ -1,5 +1,6 @@
 "use client";
 
+import ModeNav from "./mode-nav";
 import HourPlayer from "./hour-player";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -23,9 +24,7 @@ export type History = { start: number; end: number; earliest: number; latest: nu
 export default function HistoryTwin({ source }: { source: string }) {
   const { session, error } = useAccount();
   return <main id="main-content"><h1>Energy Time Machine</h1>
-    <nav><Link href={`/workspace/twin?view=live&source=${source}`}>Live Twin</Link>{" · "}
-      <Link href={`/workspace/twin?view=forecast&source=${source}`}>24-hour forecast</Link>
-      {source === "site" && <>{" · "}<Link href="/workspace/twin?view=optimized">Optimized future</Link></>}</nav>
+    <ModeNav mode="history" source={source}/>
     {source !== "site" || session ? <HistoryWindow key={source + (session?.user.id ?? "")} source={source} token={source === "site" ? session?.access_token : undefined} />
       : error ? <p role="alert">{error}</p> : session === undefined ? <p>Checking sign-in…</p> : <Link href="/auth">Sign in to explore your site history</Link>}
   </main>;
@@ -74,14 +73,14 @@ function HistoryWindow({ source, token }: { source: string; token?: string }) {
       {source === "site" && <p><label>Compare with <select value={mode} onChange={e=>navigate(data.start,data.end,e.target.value)}>
         <option value="schedule">Original schedule</option><option value="events">Run without injected demand</option></select></label></p>}
       {source === "site" && (data.tracked_from === null || data.start < data.tracked_from) && <p>Intervals before configuration tracking began are reconstructed using the earliest available site settings.</p>}
-      <Playback data={data} />
+      <Playback key={data.start} data={data} source={source} />
     </> : !error && <p role="status">Loading historical readings…</p>}</>;
 }
 
-function Playback({data}:{data: History}) {
+function Playback({data,source}:{data: History;source:string}) {
   const [index,setIndex] = useState(0);
   const [roomId,select] = useState("");
-  const [building,setBuilding] = useState(false);
+  const [building,setBuilding] = useState(true);
   const frame = data.frames[index];
   if (!frame) return <p>The simulation month has no completed intervals yet.</p>;
   const version = data.versions[frame.version];
@@ -97,7 +96,7 @@ function Playback({data}:{data: History}) {
     <HourPlayer index={index} select={setIndex} count={data.frames.length} label="Historical interval" time={display(frame.start)} />
     <p>{display(frame.start)} · Interval {index+1} of {data.frames.length} · ₹{number.format(frame.rate)}/kWh</p>
     <div className="twin-grid">{([["base",baseline],["actual","Simulated run"]] as const).map(([side,title])=><section key={side}><h3>{title}</h3>
-      <RoomMap interval inspected={selected.id} onInspect={select} building={building} onBuilding={setBuilding} scaleKw={peak}
+      <RoomMap mode="history" source={source} inspected={selected.id} onInspect={select} building={building} onBuilding={setBuilding} scaleKw={peak}
         rooms={version.rooms.map((r,i)=>({...r,power_kw:frame[side][i]}))} /></section>)}</div>
     <h3>{selected.name} equipment</h3>
     {selected.equipment.length ? <ul>{selected.equipment.map((e,i)=><li key={i}>{e.name} · {e.standby_kw} kW standby + {e.additional_kw} kW operating load</li>)}</ul> : <p>No equipment configured.</p>}

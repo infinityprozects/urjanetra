@@ -19,7 +19,7 @@ from .budget_search import choose_plan, room_choices
 from .site_rationing import SupplyRequest, plan_supply
 from .site_approvals import _site_request, save_approvals
 from .twin_history import compare_periods, history_window, site_periods, versioned_update
-from .schedule_preview import apply_approved_forecast, schedule_preview
+from .schedule_preview import apply_approved_forecast, find_schedule, schedule_preview
 from .forecast import HOUR, calendar_slot, hour_start
 from .room_forecast import room_calendar_profile, room_forecast
 from .alerts import after_hours_alerts
@@ -531,26 +531,35 @@ def account_room_forecast(credentials: Optional[HTTPAuthorizationCredentials] = 
 
 
 @router.get("/optimized-future")
-def optimized_future(room_id: UUID, max_delay: int = Query(2, ge=0, le=6),
+def optimized_future(room_id: Optional[UUID] = None, max_delay: int = Query(2, ge=0, le=6),
                      objective: Literal["peak", "cost"] = "peak",
+                     target_peak_kw: Optional[float] = Query(None, ge=0, le=1_000_000),
                      credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer)):
     run, site = _load_run(credentials)
-    return _proposal(run, site, room_id, max_delay, objective)
+    return _proposal(run, site, room_id, max_delay, objective, target_peak_kw)
 
 
-def _proposal(run, site, room_id, max_delay, objective):
+def _proposal(run, site, room_id, max_delay, objective, target_peak_kw=None):
     rooms = configured_rooms(site)
     selected = next((r for r in rooms if r.id == str(room_id)), None)
-    if selected is None:
+    if room_id is not None and selected is None:
         raise HTTPException(404, "This room is unavailable in your site.")
     forecast = _site_room_forecast(run, site, rooms)
     tariff = Tariff(**(site.tariff or SavedTariff()).model_dump())
-    result = schedule_preview(forecast, site.sector, rooms, selected, max_delay, objective, tariff, _run_shifts(run, site),
-                              blocked=_reserved_supply(run, site))
+    shifts = _run_shifts(run, site)
+    options = {"blocked": _reserved_supply(run, site), "target_peak_kw": target_peak_kw}
+    if selected is None:
+        result = find_schedule(forecast, site.sector, rooms, max_delay, objective, tariff, shifts, **options)
+    else:
+        result = schedule_preview(forecast, site.sector, rooms, selected, max_delay, objective, tariff, shifts, **options)
+    if target_peak_kw is not None:
+        result.update(target_peak_kw=target_peak_kw, meets_target=result["proposed"]["peak_kw"] <= target_peak_kw)
     if result["change"]:
         # Bind the displayed decision to the site, clock revision and forecast horizon.
         fields = [run["id"], run["revision"], run["config"], forecast["hours"][0]["starts_at"],
-                  str(room_id), max_delay, objective, result["change"]]
+                  result["room_id"], max_delay, objective, result["change"]]
+        if target_peak_kw is not None:
+            fields.append(target_peak_kw)
         result["proposal_id"] = hashlib.sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest()
     return result
 
@@ -560,6 +569,7 @@ class ScheduleApproval(BaseModel):
     room_id: UUID
     max_delay: int = Field(ge=0, le=6)
     objective: Literal["peak", "cost"]
+    target_peak_kw: Optional[float] = Field(None, ge=0, le=1_000_000)
 
 
 @router.post("/optimized-future")
@@ -567,8 +577,8 @@ def approve_schedule(approval: ScheduleApproval, credentials: Optional[HTTPAutho
     run, site = _load_run(credentials)
     if any(s.id == approval.proposal_id for s in _run_shifts(run, site)):
         return {"approved": True, "id": approval.proposal_id}
-    result = _proposal(run, site, approval.room_id, approval.max_delay, approval.objective)
-    if result.get("proposal_id") != approval.proposal_id:
+    result = _proposal(run, site, approval.room_id, approval.max_delay, approval.objective, approval.target_peak_kw)
+    if result.get("proposal_id") != approval.proposal_id or result.get("meets_target") is False:
         raise HTTPException(409, "The run or proposal changed. Review the latest comparison.")
     room = next(r for r in configured_rooms(site) if r.id == str(approval.room_id))
     shift = _make_shift(run, site, room, result["change"], approval.proposal_id)

@@ -4,6 +4,14 @@ The deployed prototype has 11 pages and uses Vercel, FastAPI on Render, and Supa
 
 ## Latest local verification
 
+Find a plan is available in Optimization → Operational scheduling and in the Twin's Optimized mode. It evaluates one complete operating-window delay per candidate room across the next 24 forecast hours. For a peak target, it prefers the smallest delay that meets the limit. It retains the current schedule if it already meets the limit and shows the best projected peak and shortfall when the target is unreachable within that search. Signed-in approval revalidates the selected proposal and its target before changing the simulation.
+
+The local frontend API verified all-room search, achievable and unreachable limits, preserving an already compliant schedule, and reproducing the chosen proposal with the selected room. The 81 backend tests and frontend type check passed. Browser interaction and signed-in approval for the new search remain unverified in this pass.
+
+Digital Twin modes now share a room-geometry resolver and the same 3D renderer. Present highlights observed alerts, Past uses a blue historical scale, Forecast outlines the highest predicted room at the selected hour, and Optimized compares current and proposed demand on one timeline. The four sector presets have different floor plans. Signed-in sites use saved geometry, with Past using the configuration recorded for the selected interval. Public presets and the campus session can preview schedule changes. Approval uses the existing signed-in site flow.
+
+Local verification covered all 16 mode/preset page routes and checked matching room IDs across live readings, historical frames, forecasts and optimized previews. All 79 backend tests and the frontend type check passed. Local browser access was unavailable for visual 3D checks.
+
 Investigation Auto-Triage groups observed occurrences by run, room and alert type. The case keeps its first alert as the workflow and replay anchor. The case shows first/latest detection, per-occurrence readings and suggested checks. Signed-in recurrence after closure opens a linked case. The demo groups persisted events in its isolated session, with case workflow transitions available on signed-in sites. The approval panel saves a replay for the first observed window and links to Optimization.
 
 Local verification used the frontend API with a fresh campus demo session. Two separate Lab events produced one case with two evidence sets after reload. Approval saved a replay that reopened in Optimization. Simulated usage fell from 1.05 to 0.05 kWh and the replay estimated ₹7.98 in savings. All 79 backend tests and the frontend type check passed. Signed-in grouping, closure and repeat-link resolution were covered by automated tests. Visual browser verification was unavailable.

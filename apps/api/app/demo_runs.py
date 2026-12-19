@@ -14,6 +14,7 @@ from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, model_validator
 
 from .room_forecast import room_forecast
+from .schedule_preview import find_schedule, schedule_preview
 from .triage import group_occurrences, grouped_alerts
 from .alerts import after_hours_alerts
 from .billing import Tariff, bill_inputs, month_bounds
@@ -307,6 +308,32 @@ def demo_room_forecast(x_demo_session: str = Header(pattern=r"^[0-9a-f]{64}$")):
     now = _clock(row).virtual_time(datetime.now(timezone.utc))
     name, rooms = PRESETS[row["sector"]]
     return room_forecast(name, row["sector"], rooms, now)
+
+
+def demo_schedule_preview(sector, now, room_id, max_delay, objective, target_peak_kw=None):
+    name, rooms = PRESETS[sector]
+    selected = next((room for room in rooms if room.id == room_id), None)
+    if room_id is not None and selected is None:
+        raise HTTPException(404, "This room is unavailable in the selected preset.")
+    forecast = room_forecast(name, sector, rooms, now)
+    if selected is None:
+        result = find_schedule(forecast, sector, rooms, max_delay, objective, Tariff(), target_peak_kw=target_peak_kw)
+    else:
+        result = schedule_preview(forecast, sector, rooms, selected, max_delay, objective, Tariff(),
+                                  target_peak_kw=target_peak_kw)
+    if target_peak_kw is not None:
+        result.update(target_peak_kw=target_peak_kw, meets_target=result["proposed"]["peak_kw"] <= target_peak_kw)
+    return result
+
+
+@router.get("/optimized-future")
+def demo_optimized_future(room_id: Optional[str] = None, max_delay: int = Query(2, ge=0, le=6),
+                          objective: Literal["peak", "cost"] = "peak",
+                          target_peak_kw: Optional[float] = Query(None, ge=0, le=1_000_000),
+                          x_demo_session: str = Header(pattern=r"^[a-f0-9]{64}$")):
+    row = _read(_session_filters(x_demo_session))
+    now = _clock(row).virtual_time(datetime.now(timezone.utc))
+    return demo_schedule_preview(row["sector"], now, room_id, max_delay, objective, target_peak_kw)
 
 
 @router.get("/forecast")

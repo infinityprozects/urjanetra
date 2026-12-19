@@ -8,10 +8,14 @@ export async function GET(request: Request, context: { params: Promise<{ sector:
   try {
     const query = new URL(request.url).searchParams;
     const requested = query.get("view");
-    const view = requested === "history" || requested === "room-forecast" ? requested : "snapshot";
+    const view = requested === "history" || requested === "room-forecast" || requested === "optimized-future" ? requested : "snapshot";
     const url = simulationUrl(`/v1/demo/${sector}/${view}`);
     if (view === "history") for (const key of ["start","end","regular_paise","reduced_paise","reduced_start_min","reduced_end_min","reduced_enabled"]) {
       if (query.has(key)) url.searchParams.set(key, query.get(key)!);
+    }
+    if (view === "optimized-future") for (const key of ["room_id", "max_delay", "objective", "target_peak_kw"]) {
+      const value = query.get(key);
+      if (value !== null) url.searchParams.set(key, value);
     }
     const response = await fetch(url, {
       cache: "no-store",

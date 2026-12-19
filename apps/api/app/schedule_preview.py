@@ -1,4 +1,5 @@
 """Compare moving one complete room operating window within a forecast day."""
+from copy import deepcopy
 from datetime import datetime, timezone
 from itertools import groupby
 from functools import lru_cache
@@ -48,7 +49,26 @@ def apply_approved_forecast(forecast, sector, rooms, shifts):
     return profiles
 
 
-def schedule_preview(forecast, sector, rooms, selected, max_delay, objective, tariff, shifts=(), *, deadline=None, blocked=()):
+def schedule_rank(metrics, delay, objective, target_peak_kw=None):
+    peak, cost = round(metrics["peak_kw"], 6), round(metrics["cost_inr"], 2)
+    if target_peak_kw is not None:
+        if metrics["peak_kw"] <= target_peak_kw:
+            return (0, delay, peak, cost)
+        return (1, peak, delay, cost)
+    return (cost, peak, delay) if objective == "cost" else (peak, cost, delay)
+
+
+def find_schedule(forecast, sector, rooms, max_delay, objective, tariff,
+                  shifts=(), *, blocked=(), target_peak_kw=None):
+    plans = (schedule_preview(deepcopy(forecast) if shifts else forecast, sector, rooms, room,
+                              max_delay, objective, tariff, shifts, blocked=blocked,
+                              target_peak_kw=target_peak_kw) for room in rooms)
+    result = min(plans, key=lambda plan: schedule_rank(
+        plan["proposed"], (plan["change"] or {}).get("delay_minutes", 0), objective, target_peak_kw))
+    return {**result, "rooms_considered": len(rooms)}
+
+
+def schedule_preview(forecast, sector, rooms, selected, max_delay, objective, tariff, shifts=(), *, deadline=None, blocked=(), target_peak_kw=None):
     start = int(datetime.fromisoformat(forecast["hours"][0]["starts_at"]).timestamp())
     count = len(forecast["hours"]) * STEPS
     stamps = [start + i * INTERVAL_SECONDS for i in range(count)]
@@ -65,12 +85,8 @@ def schedule_preview(forecast, sector, rooms, selected, max_delay, objective, ta
         return {"energy_kwh": sum(loads) / STEPS, "peak_kw": max(_hourly(loads)),
                 "cost_inr": sum(load * rate for load, rate in zip(loads, rates)) / STEPS}
 
-    def rank(result, delay):
-        peak, cost = round(result["peak_kw"], 6), round(result["cost_inr"], 2)
-        return (cost, peak, delay) if objective == "cost" else (peak, cost, delay)
-
     base = metrics(total)
-    best_rank = rank(base, 0)
+    best_rank = schedule_rank(base, 0, objective, target_peak_kw)
     proposed, change, best_delta = base, None, [0.0] * count
     occupied = [is_scheduled(selected, stamp) for stamp in stamps]
     reserved = [any(shift_affects(s, selected.id) and s.start <= stamp < s.end + s.delay for s in shifts)
@@ -101,7 +117,7 @@ def schedule_preview(forecast, sector, rooms, selected, max_delay, objective, ta
                 delta[i] -= flexible[i]
                 delta[i + delay] += flexible[i]
             result = metrics([load + diff for load, diff in zip(total, delta)])
-            score = rank(result, delay)
+            score = schedule_rank(result, delay, objective, target_peak_kw)
             if score < best_rank:
                 best_rank, proposed, best_delta = score, result, delta
                 change = {"from_start": iso(first), "from_end": iso(end),

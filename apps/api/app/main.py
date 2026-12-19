@@ -1,9 +1,9 @@
 from datetime import datetime, timezone
 from typing import Literal
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Query
 from .billing import Tariff
-from .demo_runs import _demo_tariff
+from .demo_runs import _demo_tariff, demo_schedule_preview
 from .twin_history import history_window, preset_history
 
 from .account_runs import router as account_runs_router
@@ -27,6 +27,14 @@ def health():
 def preset_room_forecast(sector: Literal["residential", "education", "industrial", "commercial"]):
     name, rooms = PRESETS[sector]
     return room_forecast(name, sector, rooms, datetime.now(timezone.utc))
+
+
+@app.get("/v1/demo/{sector}/optimized-future")
+def preset_optimized_future(sector: Literal["residential", "education", "industrial", "commercial"],
+                            room_id: str | None = None, max_delay: int = Query(2, ge=0, le=6),
+                            objective: Literal["peak", "cost"] = "peak",
+                            target_peak_kw: float | None = Query(None, ge=0, le=1_000_000)):
+    return demo_schedule_preview(sector, datetime.now(timezone.utc), room_id, max_delay, objective, target_peak_kw)
 
 
 @app.get("/v1/demo/{sector}/history")
