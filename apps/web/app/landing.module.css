@@ -1,0 +1,133 @@
+@font-face {
+  font-family: Earth Playfair;
+  src: url('/earth-circuit/playfairdisplay.ttf') format('truetype');
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: Earth Manrope;
+  src: url('/earth-circuit/manrope.ttf') format('truetype');
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+}
+.landing {
+  --ink: #261d16;
+  --primary: #b8430b;
+  --olive: #717747;
+  color-scheme: light;
+  min-height: 100svh;
+  color: var(--ink);
+  background: #f7f2e9 url('/earth-circuit/paper.webp') repeat;
+  font-family: Earth Manrope, Arial, sans-serif;
+}
+.stage {
+  container-type: inline-size;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1280 / 801;
+  isolation: isolate;
+}
+.landing a { color: inherit; text-decoration: none; }
+.landing a:focus-visible { outline: 3px solid #305478; outline-offset: 4px; }
+.header {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 2.4cqw;
+  padding: 1.05cqw 2.8cqw 0 3.6cqw;
+  line-height: 1.1;
+}
+.wordmark { display: flex; gap: 1.25cqw; align-items: center; white-space: nowrap; font: 650 2.65cqw/1.05 Earth Playfair, Georgia, serif; letter-spacing: -.045em; }
+.symbol {
+  width: 3.24cqw;
+  height: 2.04cqw;
+  background: linear-gradient(to right, var(--primary) 44%, transparent 44% 54%, var(--primary) 54%);
+  transform: skew(-29deg) scaleX(.82);
+}
+.rule { transform: translateY(.32cqw); }
+.rule, .sectors::after { flex: 1; height: 1px; background: currentColor; opacity: .75; }
+.header nav { display: flex; align-items: center; gap: 3cqw; font-weight: 550; font-size: 1.55cqw; }
+.header .signIn { border: 1px solid currentColor; padding: .72cqw 1.52cqw; font-size: 1.32cqw; }
+.main { max-width: none; margin: 0; padding: 0; }
+.model { position: absolute; top: 12.1875cqw; left: 0; z-index: -1; width: 100%; height: auto; display: block; pointer-events: none; mask-image: linear-gradient(to bottom, black 97%, transparent 100%); }
+.intro { position: absolute; top: 6.45cqw; left: 3.55cqw; }
+.intro h1 {
+  margin: 0;
+  font: 570 7.95cqw/.8125 Earth Playfair, Georgia, serif;
+  letter-spacing: -.045em;
+  word-spacing: .035em;
+}
+.intro h1 span { display: block; }
+.intro h1 span:last-child { color: var(--primary); transform: scaleX(1.085); transform-origin: left; width: fit-content; }
+.intro p { margin: 2.85cqw 0 2.40cqw; color: var(--ink); font-size: 1.52cqw; line-height: 1.4; font-weight: 520; letter-spacing: -.035em; }
+.actions { display: flex; align-items: center; gap: 2.5cqw; font-size: 1.35cqw; font-weight: 560; }
+.actions .primary { display: inline-flex; align-items: center; justify-content: center; width: 12.5cqw; min-height: 3.7cqw; color: #fffaf2; background: var(--primary); border-radius: 2px; }
+.actions .demo { text-decoration: underline; text-underline-offset: .39em; }
+.landing a:hover { text-decoration: underline; text-underline-offset: .22em; }
+.sectors {
+  position: absolute; bottom: 3.3cqw; left: 3.55cqw; right: 2.8cqw;
+  display: flex; align-items: center; gap: 0; font-size: 1.1cqw; font-weight: 780; text-transform: uppercase; letter-spacing: .145em;
+}
+.sectors::before { content: ""; width: 3.4cqw; height: .72cqw; background: var(--olive); margin-right: 2.25cqw; }
+.sectors a { display: inline-flex; align-items: center; min-height: 1.8cqw; }
+.sectors a+a::before { content: ""; width: 1px; height: 1.15em; background: currentColor; margin: 0 2.22cqw; }
+.sectors::after { content: ""; margin-left: 2.1cqw; }
+@media (min-width: 701px) and (min-aspect-ratio: 1280/801) {
+  .stage {
+    aspect-ratio: auto;
+    height: 100svh;
+  }
+
+  .header { padding-top: 1.68svh; }
+  .wordmark { font-size: max(22px, 4.24svh); gap: 2svh; }
+  .symbol { width: 1.22em; height: .77em; }
+  .header nav { font-size: max(15px, 2.48svh); }
+  .header .signIn { font-size: max(14px, 2.11svh); padding: 1.15svh 2.43svh; }
+
+  .model {
+    inset: auto 0 6.37svh auto;
+    width: min(100%, 164svh);
+    mask-image: linear-gradient(to right, transparent, black 5%),
+                linear-gradient(to bottom, black 97%, transparent);
+    mask-composite: intersect;
+  }
+
+  .intro { top: 10.3svh; }
+  .intro h1 { font-size: min(7.95cqw, 15.6svh); }
+  .intro p {
+    margin: min(2.85cqw, 6svh) 0 3.84svh;
+    font-size: max(14px, 2.43svh);
+  }
+  .actions { font-size: max(14px, 2.16svh); gap: 4svh; }
+  .actions .primary { width: max(120px, 20svh); min-height: max(38px, 5.91svh); }
+
+  .sectors { bottom: 4.8svh; font-size: max(11px, 1.76svh); }
+  .sectors a { min-height: 2.88svh; }
+}
+@media (min-width: 701px) and (max-width: 960px) and (min-aspect-ratio: 1280/801) {
+  .model { width: min(84%, 160svh); }
+  .intro p { max-width: 36cqw; text-wrap: balance; }
+}
+@media (max-width: 700px) {
+  .stage { aspect-ratio: auto; min-height: 100svh; }
+  .header { gap: 12px; padding: 16px 20px; }
+  .wordmark { font-size: clamp(21px,5.8vw,30px); gap: 9px; }
+  .symbol { width: 25px; height: 17px; }
+  .header nav { gap: 14px; font-size: 14px; }
+  .header nav a { display: inline-flex; align-items: center; min-height: 44px; }
+  .header .signIn { padding: 0 12px; font-size: 14px; }
+  .main { display: flex; flex-direction: column; }
+  .intro { position: static; padding: 28px 20px 0; order: 0; }
+  .intro h1 { font-size: clamp(46px,13.8vw,86px); line-height: .96; }
+  .intro p { margin: 22px 0 18px; max-width: 32ch; font-size: 16px; line-height: 1.5; }
+  .actions { font-size: 16px; gap: 24px; }
+  .actions .primary { min-width: 136px; min-height: 46px; }
+  .actions .demo { display: inline-flex; align-items: center; min-height: 44px; }
+  .model { position: static; order: 1; margin: 10px 0; }
+  .sectors { position: static; order: 2; margin: 6px 20px 24px; display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid #a89b83; font-size: 12px; }
+  .sectors a { min-height: 44px; }
+  .sectors::after,.sectors::before,.sectors a+a::before { display: none; }
+}
