@@ -5,10 +5,10 @@ from uuid import UUID
 
 from fastapi import HTTPException
 
-from app.account_runs import site_supply_plan
+from app.account_runs import site_supply_plan, read_supply_plans
 from app.simulation import INTERVAL_SECONDS, snapshot
 from app.site_rationing import SupplyRequest, plan_supply
-from app.site_setup import ApprovedShift, Site, configured_rooms
+from app.site_setup import ApprovedShift, SupplyAllocation, Site, configured_rooms
 
 
 class SiteRationingTests(TestCase):
@@ -92,3 +92,13 @@ class SiteRationingTests(TestCase):
                 site_supply_plan(request, None)
             self.assertEqual(error.exception.status_code, 409)
             save.assert_called_once()
+            self.site.supply_allocations.append(SupplyAllocation.model_validate(save.call_args.args[-1]))
+            approved = read_supply_plans(None, request.proposal_id)["plan"]
+            for key in self.ids:
+                for i in range(12):
+                    self.assertAlmostEqual(approved["proposed_rooms"][key][i], p["proposed_rooms"][key][i])
+                    self.assertAlmostEqual(approved["baseline_rooms"][key][i], p["baseline_rooms"][key][i])
+            self.assertNotEqual(approved["baseline_rooms"][self.ids[0]], approved["proposed_rooms"][self.ids[0]])
+            self.assertEqual(approved["baseline_rooms"][self.ids[2]], approved["proposed_rooms"][self.ids[2]])
+            self.assertGreater(approved["capacity_kw"] - approved["proposed"]["peak_kw"], 0)
+            self.assertTrue(read_supply_plans(None)["allocations"][0]["has_comparison"])

@@ -5,24 +5,32 @@ import { useState } from "react";
 import { supplyNumber, supplyTime, useSupplyCut } from "../use-supply-cut";
 
 export default function SupplyCutControl({ revision, virtualTime, onSaved }: {
-  revision: number; virtualTime: string; onSaved: () => void;
+  revision?: number; virtualTime?: string; onSaved: () => void;
 }) {
   const [capacity, setCapacity] = useState("4");
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState("");
   const [refresh, setRefresh] = useState(0);
   const { cut, error, retry } = useSupplyCut(undefined, refresh);
-  const status = cut && (Date.parse(virtualTime) < Date.parse(cut.starts_at) ? "Scheduled" : Date.parse(virtualTime) < Date.parse(cut.ends_at) ? "Active" : "Ended");
+  const status = cut && virtualTime && (Date.parse(virtualTime) < Date.parse(cut.starts_at) ? "Scheduled" : Date.parse(virtualTime) < Date.parse(cut.ends_at) ? "Active" : "Ended");
 
   async function schedule() {
     if (saving) return;
     setSaving(true);
     setFailure("");
     try {
+      let version = revision;
+      if (version === undefined) {
+        let run = await fetch("/api/demo/run", {cache:"no-store"});
+        if (run.status === 404) run = await fetch("/api/demo/run", {method:"POST", headers:{"X-Urja-Demo":"1"}});
+        const body = await run.json();
+        if (!run.ok) throw Error(body.message);
+        version = body.revision;
+      }
       const response = await fetch("/api/demo/run", {
         method: "PATCH",
         headers: { "Content-Type": "application/json", "X-Urja-Demo": "1" },
-        body: JSON.stringify({ action: "supply_cut", revision, capacity_w: Math.round(Number(capacity) * 1000) }),
+        body: JSON.stringify({ action: "supply_cut", revision: version, capacity_w: Math.round(Number(capacity) * 1000) }),
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.message);
@@ -48,7 +56,7 @@ export default function SupplyCutControl({ revision, virtualTime, onSaved }: {
         <button disabled={saving || cut === undefined || Boolean(error)}>{saving ? "Scheduling…" : "Schedule supply cut"}</button>
       </form>
       {failure && <p role="alert">{failure}</p>}
-      {cut && (
+      {cut && virtualTime && (
         <p role="status">
           {status} · {supplyNumber.format(cut.plan.capacity_kw)} kW available · {supplyTime.format(new Date(cut.starts_at))} IST.{" "}
           <Link href={{ pathname: "/workspace/optimization", query: { view: "rationing", cut: cut.id } }}>Review rationing plan</Link>

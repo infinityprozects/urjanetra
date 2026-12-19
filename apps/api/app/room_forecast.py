@@ -6,12 +6,12 @@ from .simulation import INTERVAL_SECONDS, Room, room_reading
 
 
 @lru_cache(maxsize=256)
-def _room_models(sector: str, room: Room, cutoff: int):
+def _room_models(sector: str, room: Room, cutoff: int, seed=None):
     intervals = HOUR // INTERVAL_SECONDS
     history = []
     for start in range(cutoff - HISTORY_HOURS * HOUR, cutoff, HOUR):
         first = start // INTERVAL_SECONDS
-        mean_kw = sum(room_reading(sector, room, tick).power_kw
+        mean_kw = sum(room_reading(sector, room, tick, seed=seed).power_kw
                       for tick in range(first, first + intervals)) / intervals
         history.append((start, mean_kw))
     return fit_forecast(history, cutoff + HOUR), fit_intraday(history)

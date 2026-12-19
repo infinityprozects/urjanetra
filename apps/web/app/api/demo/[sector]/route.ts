@@ -8,9 +8,9 @@ export async function GET(request: Request, context: { params: Promise<{ sector:
   try {
     const query = new URL(request.url).searchParams;
     const requested = query.get("view");
-    const view = requested === "history" || requested === "room-forecast" || requested === "optimized-future" ? requested : "snapshot";
+    const view = requested === "monitor" || requested === "history" || requested === "room-forecast" || requested === "optimized-future" ? requested : "snapshot";
     const url = simulationUrl(`/v1/demo/${sector}/${view}`);
-    if (view === "history") for (const key of ["start","end","regular_paise","reduced_paise","reduced_start_min","reduced_end_min","reduced_enabled"]) {
+    if (view === "history" || view === "monitor") for (const key of ["days","first","last","start","end","regular_paise","reduced_paise","reduced_start_min","reduced_end_min","reduced_enabled"]) {
       if (query.has(key)) url.searchParams.set(key, query.get(key)!);
     }
     if (view === "optimized-future") for (const key of ["room_id", "max_delay", "objective", "target_peak_kw"]) {
@@ -19,7 +19,7 @@ export async function GET(request: Request, context: { params: Promise<{ sector:
     }
     const response = await fetch(url, {
       cache: "no-store",
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(view === "monitor" ? 60000 : 8000),
     });
     if (response.ok) {
       return Response.json(await response.json(), { headers: { "Cache-Control": "no-store" } });

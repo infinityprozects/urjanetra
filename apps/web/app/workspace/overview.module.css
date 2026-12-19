@@ -164,3 +164,20 @@
   .overview :is(th,td) { padding: .55em .3em; }
   .chart > svg { font-size: 11px; }
 }
+
+.meterReport,.monitorAccess {min-width:0;padding-block:1.2em;border-bottom:1px solid var(--border);}
+.monitorControls,.monitorControls form,.monitorAccess form {display:flex;flex-wrap:wrap;align-items:end;gap:.8em 1.2em}
+.monitorControls label,.monitorAccess label{display:grid;gap:.35em;font-size:.9em;min-width:0}
+.monitorControls select{max-width:min(100%,22rem)}
+.monitorContext{font-size:.88em;overflow-wrap:anywhere}
+.monitorSummary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1em;padding:1em 0;border-bottom:1px solid var(--border);margin-bottom:1em}
+.monitorSummary div{display:grid;align-content:start;gap:.3em;border-left:2px solid var(--olive);padding-left:.75em}
+.monitorSummary strong{font:600 clamp(19px,2vw,28px) var(--serif)}
+.monitorSummary span,.monitorSummary a{font-size:.8em}
+.monitorPlot{display:block;width:100%;height:225px;fill:var(--ink);font-size:12px;margin-bottom:.8em}
+.meterReport details{margin:.6em 0}
+.monitorTable{max-width:100%;overflow:auto}
+.monitorAccess code{overflow-wrap:anywhere}
+.monitorAccess ul{padding-left:1em}
+.sharedOverview{min-width:0;padding:24px}
+@media(max-width:860px){.monitorSummary{grid-template-columns:1fr}.monitorControls select{width:100%}.monitorControls form{width:100%}}

@@ -50,3 +50,7 @@
 .case-replay { overflow-wrap: anywhere; }
 .case-replay table { width: 100%; }
 .case-replay .apply-correction button { margin-top: .6rem; }
+
+.site-supply-form details{width:100%;border-top:1px solid var(--border);padding:.65em 0}
+.site-supply-form details summary{cursor:pointer;font-weight:600}
+.site-supply-form details[open] label,.site-supply-form details[open] p{margin-top:.7em}

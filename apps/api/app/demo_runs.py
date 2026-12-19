@@ -3,7 +3,7 @@ import json
 import logging
 import os
 from uuid import UUID
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Literal, Optional
 from urllib.error import HTTPError
 from urllib.parse import urlencode
@@ -429,6 +429,28 @@ def _demo_tariff(
     ):
         raise HTTPException(422, "Use distinct quarter-hour tariff boundaries and a reduced rate no higher than the regular rate.")
     return Tariff(regular_paise, reduced_paise, reduced_start_min, reduced_end_min, reduced_enabled)
+
+
+@router.get("/monitor")
+def demo_monitor(x_demo_session: str = Header(pattern=r"^[0-9a-f]{64}$"), days: int = Query(1, ge=1, le=31),
+                 first: Optional[date] = None, last: Optional[date] = None, tariff: Tariff = Depends(_demo_tariff)):
+    from .meter_monitor import preset_report
+    row = _read(_session_filters(x_demo_session))
+    now = _clock(row).virtual_time(datetime.now(timezone.utc))
+    start, _ = month_bounds(int(now.timestamp()))
+    events = []
+    while True:
+        records = _store("GET", {"run_id": "eq." + row["id"], "created_revision": f'lte.{row["revision"]}',
+                                 "ends_at": "gt." + datetime.fromtimestamp(start, timezone.utc).isoformat(),
+                                 "order": "id", "limit": "100", "offset": str(len(events))}, resource="demo_run_events")
+        events.extend(records)
+        if len(records) < 100:
+            break
+    try:
+        projected = monthly_bill(_monthly_inputs(row, tariff, None), tariff)["month_end"]
+        return preset_report(row["sector"], now, days, first, last, tariff, tuple(_load_event(e) for e in events), projected)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 @router.get("/history")

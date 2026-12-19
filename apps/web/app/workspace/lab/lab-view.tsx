@@ -4,9 +4,11 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useAccount } from "../../auth/account";
 import type { DemoAlert } from "../demo-alert";
+import DemandAlerts from "../demand-alerts";
 import ForecastAlerts from "../intelligence/forecast-alerts";
 import { useDemandForecast } from "../use-demand-forecast";
 import SupplyCutControl from "./supply-cut-control";
+import ChaosLab from "./chaos-lab";
 
 const speeds = [1, 10, 60, 1440];
 const formatTime = new Intl.DateTimeFormat("en-IN", {
@@ -21,7 +23,7 @@ type Run = {
   revision: number;
   speed: number;
   running: boolean;
-  events?: { id: string; room_name?: string; starts_at: string; ends_at: string; status: "scheduled" | "active" | "ended" }[];
+  events?: { id: string; room_name?: string; kind?: "after_hours" | "rising_demand"; starts_at: string; ends_at: string; status: "scheduled" | "active" | "ended" }[];
   alerts?: DemoAlert[];
   snapshot: {
     name: string;
@@ -33,13 +35,21 @@ type Run = {
 type RunAction = { action: "pause" | "resume" | "after_hours_load" } | { action: "speed"; speed: number };
 type SiteLoadAction = { action: "after_hours_load" | "efficiency_drift"; room_id: string };
 
-export default function LabView({ demo }: { demo: boolean }) {
+export default function LabView({ demo, chaos }: { demo: boolean; chaos?: boolean }) {
   const { session, error } = useAccount();
   if (!demo && session === undefined && !error) {
     return <main id="main-content"><h1>Simulation Lab</h1><p role="status">Checking sign-in…</p><Link href="/workspace/lab?scope=demo">Open campus demo</Link></main>;
   }
   const siteSession = demo ? null : session;
-  return <LabRun key={siteSession?.user.id ?? "demo"} accessToken={siteSession?.access_token} />;
+  const scope = demo ? "&scope=demo" : "";
+  return <>
+    <nav className="work-tabs" aria-label="Simulation Lab views">
+      <Link aria-current={!chaos?"page":undefined} href={"/workspace/lab"+(demo?"?scope=demo":"")}>Live simulation</Link>
+      <Link aria-current={chaos?"page":undefined} href={"/workspace/lab?mode=chaos"+scope}>Chaos Mode</Link>
+    </nav>
+    {chaos ? <ChaosLab key={siteSession?.user.id ?? "demo"} token={siteSession?.access_token} accountId={siteSession?.user.id}/>
+      : <LabRun key={siteSession?.user.id ?? "demo"} accessToken={siteSession?.access_token} />}
+  </>;
 }
 
 function LabRun({ accessToken }: { accessToken?: string }) {
@@ -87,11 +97,13 @@ function LabRun({ accessToken }: { accessToken?: string }) {
         }
         if (!response.ok) throw new Error(body.message);
         accept(body);
+        setError("");
         setReady(true);
         timer = setTimeout(read, 3000);
       } catch (failure) {
         if (!controller.signal.aborted) {
           setError(failure instanceof Error ? failure.message : "Could not read the simulation run.");
+          timer=setTimeout(read,5000);
         }
       }
     }
@@ -160,9 +172,11 @@ function LabRun({ accessToken }: { accessToken?: string }) {
               <label key={key}><input type="radio" checked={scenario===key} onChange={()=>setScenario(key)}/>{key==="efficiency_drift"?"Simulate rising demand":"Schedule after-hours load"}</label>)}
             <small>{scenario==="after_hours_load"?"Starts at the next off-hours window and lasts 30 minutes.":"Develops across six scheduled five-minute readings."}</small>
             <button className="primary" disabled={pending||(accountRun?!roomId:events.some(e=>e.status!=="ended"))} onClick={()=>void mutate(accountRun?{action:scenario,room_id:roomId}:{action:"after_hours_load"})}>Schedule event</button></div></div>
-            <div><h2>Event queue</h2>{events.length===0&&<p>No scheduled events.</p>}{events.map(e=><div className="event" key={e.id}><strong>{e.room_name??"Classroom"} · {e.status}</strong><small>Start · {formatTime.format(new Date(e.starts_at))} IST</small><small>End · {formatTime.format(new Date(e.ends_at))} IST</small></div>)}</div></div>
+            <div><h2>Event queue</h2>{events.length===0&&<p>No scheduled events.</p>}{events.map(e=><div className="event" key={e.id}><strong>{e.room_name??"Classroom"} · {e.kind==="rising_demand"?"Rising demand":"After-hours load"} · {e.status}</strong><small>Start · {formatTime.format(new Date(e.starts_at))} IST</small><small>End · {formatTime.format(new Date(e.ends_at))} IST</small></div>)}</div></div>
           <p><Link href={`/workspace/investigations?scope=${accountRun?"site":"demo"}`}>Open investigations</Link>　·　<Link href={`/workspace/twin?view=live&source=${accountRun?"site":"session"}`}>View live twin</Link></p>
           <details><summary>Run details</summary><code>{run.id}</code></details>
+          {accountRun && accessToken && <><DemandAlerts token={accessToken}/>
+            <h3>Observed room incidents</h3>{alerts.length?alerts.map(alert=><p key={alert.id}><strong>{alert.room_name} · {alert.kind==="rising_demand"?"Rising demand":"After-hours demand"}</strong> · {formatNumber.format(alert.observed_avg_kw)} kW <Link href={"/workspace/investigations?scope=site&alert="+encodeURIComponent(alert.id)}>Review evidence</Link></p>):<p>No open room incidents.</p>}</>}
           {!accountRun && <>
             <SupplyCutControl revision={run.revision} virtualTime={run.snapshot.virtual_ts} onSaved={() => setRefresh((value) => value + 1)} />
             <h3>Meter alerts</h3>

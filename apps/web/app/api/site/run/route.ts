@@ -20,7 +20,7 @@ async function proxy(request: NextRequest) {
     } catch { return NextResponse.json({message:"Blueprint reader unavailable. Try again."},{status:503,headers}); }
   }
   let body: string | undefined;
-  if (request.method === "POST" && !["technicians", "assignments", "config-edit", "cases", "supply-plan", "budget-plan", "optimized-future"].includes(request.nextUrl.searchParams.get("view") ?? "")) {
+  if (request.method === "POST" && !["monitor-access", "technicians", "assignments", "config-edit", "cases", "supply-plan", "budget-plan", "optimized-future"].includes(request.nextUrl.searchParams.get("view") ?? "")) {
     return NextResponse.json({ message: "Unknown site action." }, { status: 400, headers });
   }
   if (request.method === "PATCH" || request.method === "POST") {
@@ -42,7 +42,13 @@ async function proxy(request: NextRequest) {
     const history = request.method === "GET" && request.nextUrl.searchParams.get("view") === "history";
     const edit = request.method === "POST" && request.nextUrl.searchParams.get("view") === "config-edit";
     const staff = request.nextUrl.searchParams.get("view");
-    const url = simulationUrl(staff === "technicians" || staff === "assignments" ? "/v1/site/run/" + staff : edit ? "/v1/site/run/config-edit" : history ? "/v1/site/run/history" : intelligence ? "/v1/site/run/intelligence" : cases ? "/v1/site/run/cases" : supply ? "/v1/site/run/supply-plan" : planner ? "/v1/site/run/budget-plan" : billing ? "/v1/site/run/billing" : optimized ? "/v1/site/run/optimized-future" : forecast ? "/v1/site/run/room-forecast" : replays ? "/v1/site/run/replays" : "/v1/site/run");
+    const url = simulationUrl(staff === "monitor-access" || (request.method === "GET" && ["monitor","scenario-source"].includes(staff ?? "")) ? "/v1/site/run/" + staff : request.method === "GET" && staff === "demand-alerts" ? "/v1/site/run/demand-alerts" : staff === "technicians" || staff === "assignments" ? "/v1/site/run/" + staff : edit ? "/v1/site/run/config-edit" : history ? "/v1/site/run/history" : intelligence ? "/v1/site/run/intelligence" : cases ? "/v1/site/run/cases" : supply ? "/v1/site/run/supply-plan" : planner ? "/v1/site/run/budget-plan" : billing ? "/v1/site/run/billing" : optimized ? "/v1/site/run/optimized-future" : forecast ? "/v1/site/run/room-forecast" : replays ? "/v1/site/run/replays" : "/v1/site/run");
+    if (staff === "monitor") for (const key of ["days","first","last","owner"]) {
+      const value = request.nextUrl.searchParams.get(key);
+      if (value !== null) url.searchParams.set(key,value);
+    }
+    const allocation = request.nextUrl.searchParams.get("allocation");
+    if (supply && allocation) url.searchParams.set("allocation", allocation);
     if (history) for (const key of ["start", "end", "mode"]) {
       const value = request.nextUrl.searchParams.get(key);
       if (value !== null) url.searchParams.set(key, value);
@@ -67,7 +73,7 @@ async function proxy(request: NextRequest) {
       headers: { Authorization: authorization, "Content-Type": "application/json" },
       body,
       cache: "no-store",
-      signal: AbortSignal.timeout(intelligence || supply || planner ? 60000 : 14000),
+      signal: AbortSignal.timeout(staff === "monitor" || staff === "demand-alerts" || intelligence || supply || planner ? 60000 : 14000),
     });
     const result = await upstream.json();
     return NextResponse.json(upstream.ok ? result : {

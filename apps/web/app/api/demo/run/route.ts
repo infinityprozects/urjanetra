@@ -66,6 +66,14 @@ async function proxy(request: NextRequest) {
       const cutId = query.get("cut");
       if (cutId) url.searchParams.set("cut_id", cutId);
     }
+    if (method === "GET" && view === "monitor") {
+      url.pathname = "/v1/demo/run/monitor";
+      url.search = "";
+      for (const key of ["days","first","last","regular_paise","reduced_paise","reduced_start_min","reduced_end_min","reduced_enabled"]) {
+        const value = query.get(key);
+        if (value !== null) url.searchParams.set(key,value);
+      }
+    }
     if (method === "GET" && (view === "budget" || view === "billing" || view === "history")) {
       url.pathname = `/v1/demo/run/${view}`;
       url.search = "";
@@ -96,7 +104,7 @@ async function proxy(request: NextRequest) {
       headers: { "X-Demo-Session": token, "Content-Type": extracting ? "application/octet-stream" : "application/json" },
       body,
       cache: "no-store",
-      signal: AbortSignal.timeout(view === "intelligence" ? 60000 : extracting ? 36000 : 14000),
+      signal: AbortSignal.timeout(view === "intelligence" || view === "monitor" ? 60000 : extracting ? 36000 : 14000),
     });
     const payload = await upstream.json();
     response = NextResponse.json(

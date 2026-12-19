@@ -11,17 +11,17 @@ import RationingView from "./rationing-view";
 const time = (stamp: number) => new Date(stamp * 1000).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "short", timeStyle: "short" });
 const n = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 3 });
 type RecordOfAllocation = {
-  id: string; start: number; end: number; capacity_kw: number; peak_kw: number; original_peak_kw?: number;
+  has_comparison?: boolean; id: string; start: number; end: number; capacity_kw: number; peak_kw: number; original_peak_kw?: number;
   moves: { source_name: string; destination_name: string; start: number; end: number; delay: number; people: number }[];
 };
 type Rule = { priority: number; people: number; max_delay_min: number; destinations: string[] };
 type Metrics = { peak_kw: number; energy_kwh: number; cost_inr: number };
 type Move = { source: string; destination: string; start: number; end: number; delay: number; people: number };
 type Curves = Record<string, number[]>;
-type Plan = {
+export type Plan = {
   feasible: boolean | null; reason?: string; minimum_service_kw?: number; shortfall_kw?: number; proposal_id?: string; start: number;
   protected_peak_kw: number; protected_rooms: string[]; capacity_kw: number; duration_min: number;
-  baseline: Metrics; proposed?: Metrics; schedule?: Move[]; work_minutes?: number; baseline_rooms: Curves; proposed_rooms?: Curves;
+  baseline: Metrics; proposed?: Metrics; schedule?: Move[]; work_minutes?: number; standby_rooms: Curves; baseline_rooms: Curves; proposed_rooms?: Curves;
 };
 
 export default function SiteRationing({ scope, cut }: { scope?: string; cut?: string }) {
@@ -85,8 +85,8 @@ function Planner({ site, token }: { site: Site; token: string }) {
     {history.length > 0 && <section aria-label="Allocation history"><h2>Approved allocations</h2>
       {history.slice().reverse().map(a => <details key={a.id}><summary>{time(a.start)} IST · {n.format(a.capacity_kw)} kW limit</summary>
         <p>Cut ends {time(a.end)} IST · Approved peak {n.format(a.peak_kw)} kW{a.original_peak_kw != null && <> · Original peak {n.format(a.original_peak_kw)} kW</>}</p>
-        <ul>{a.moves.map(m => <li key={m.source_name + m.start}>{m.source_name} → {m.destination_name} · {time(m.start + m.delay)}–{time(m.end + m.delay)} IST · {m.people} people</li>)}</ul>
-        <Link href="/workspace/twin?view=live&source=site">Inspect current site readings</Link>
+        <ul>{a.moves.filter(m => m.source_name !== m.destination_name || m.delay).map(m => <li key={m.source_name + m.start}>{m.source_name} → {m.destination_name} · {time(m.start + m.delay)}–{time(m.end + m.delay)} IST · {m.people} people</li>)}</ul>
+        {a.has_comparison && <Link href={allocationUrl(a.id)}>Inspect approved window in Twin</Link>}
       </details>)}</section>}
     <div className="allocation-work"><form className="site-supply-form" onChange={() => { setPlan(undefined); setError(""); }} onSubmit={e => { e.preventDefault(); void submit(false); }}>
       <h2>Constraints</h2><fieldset disabled={busy || approved}><legend>Time window</legend>
@@ -98,7 +98,7 @@ function Planner({ site, token }: { site: Site; token: string }) {
       </fieldset>
       <fieldset disabled={busy || approved}><legend>Room constraints</legend>
         <p>Standby, existing commitments and unselected work stay protected. For relocation, enter the destination’s available seats and authorize it for the activity. It must have every active equipment group configured in the source room.</p>
-        {site.rooms.map(r => { const rule = flexible[r.id]; return <fieldset key={r.id}><legend>{r.name}</legend>
+        {site.rooms.map(r => { const rule = flexible[r.id]; return <details key={r.id}><summary>{r.name} · {rule ? "Flexible · Priority " + rule.priority : "Protected"}</summary>
           <p>Operating equipment: {r.equipment.filter(e => e.additional_kw > 0).map(e => e.name).join(", ") || "standby only"}</p>
           <label>Available seats in {r.name} <input type="number" required min="0" max="10000" value={seats[r.id] ?? 0}
             onChange={e => setSeats({ ...seats, [r.id]: Number(e.target.value) })} /></label>
@@ -109,23 +109,31 @@ function Planner({ site, token }: { site: Site; token: string }) {
             <label>Maximum finish delay for {r.name} (minutes) <input type="number" min="0" max="360" step="5" required value={rule.max_delay_min} onChange={e => updateRoom(r.id, { ...rule, max_delay_min: Number(e.target.value) })} /></label>
             {site.rooms.filter(d => d.id !== r.id).map(d => <label key={d.id}><input type="checkbox" checked={rule.destinations.includes(d.id)}
               onChange={e => updateRoom(r.id, { ...rule, destinations: e.target.checked ? [...rule.destinations, d.id] : rule.destinations.filter(id => id !== d.id) })} /> Allow {r.name} to move to {d.name}</label>)}</div>}
-        </fieldset>; })}
+        </details>; })}
       </fieldset>
       <button className="primary" disabled={busy || approved || !first}>Preview allocation</button>
     </form>
     <div className="allocation-result">{!plan && <><h2>Proposed allocation</h2><p>Preview the allocation to compare room demand and check the available power limit.</p></>}
     {busy && <p role="status">Checking allocation…</p>}{error && <p role="alert">{error}</p>}
-    {plan && <Comparison site={site} plan={plan} />}
-    {plan?.feasible && (approved ? <p role="status">Allocation approved. <Link href="/workspace/twin?view=live&source=site">Open live Twin</Link></p>
+    {plan && <Comparison rooms={site.rooms} plan={plan} approved={approved} />}
+    {plan?.feasible && (approved ? <p role="status">Allocation approved. <Link href={allocationUrl(plan.proposal_id!)}>Open approved window in Twin</Link></p>
       : <><button className="primary" disabled={busy} onClick={() => void submit(true)}>Approve allocation</button>{" "}<button disabled={busy} onClick={() => setPlan(undefined)}>Discard preview</button></>)}
     {approved && <button onClick={() => { setPlan(undefined); setApproved(false); setFirst(0); refresh(v => v + 1); }}>Plan another cut</button>}
   </div></div></main>;
 }
 
-function Comparison({ site, plan }: { site: Site; plan: Plan }) {
-  const [index, setIndex] = useState(0);
+function allocationUrl(id: string) {
+  return "/workspace/twin?view=allocation&allocation=" + encodeURIComponent(id);
+}
+
+export type ComparisonRoom = Pick<Site["rooms"][number], "id" | "name" | "footprint">;
+export function Comparison({ rooms, plan, approved = false }: { rooms: ComparisonRoom[]; plan: Plan; approved?: boolean }) {
+  const moves = (plan.schedule ?? []).filter(m => m.source !== m.destination || m.delay > 0);
+  const firstMove = moves.reduce((first, m) => Math.min(first, m.start), Infinity);
+  const [index, setIndex] = useState(Number.isFinite(firstMove) ? (firstMove - plan.start) / 300 : 0);
+  const [focusedMove, focusMove] = useState<Move>();
   const [selected, setSelected] = useState("");
-  const name = (id: string) => site.rooms.find(r => r.id === id)?.name ?? id;
+  const name = (id: string) => rooms.find(r => r.id === id)?.name ?? id;
   const points = Object.values(plan.baseline_rooms)[0].length;
   const slot = Math.min(index, points - 1);
 
@@ -139,24 +147,25 @@ function Comparison({ site, plan }: { site: Site; plan: Plan }) {
     }
     return edges;
   }
-  return <section aria-label="Allocation comparison"><h2>Proposed allocation</h2><span className="case-badge">{plan.feasible ? "Feasible" : plan.feasible === false ? "Allocation infeasible" : "Search incomplete"}</span><dl className="metrics"><div><dt>Current peak</dt><dd>{n.format(plan.baseline.peak_kw)} kW</dd></div><div><dt>Proposed peak</dt><dd>{plan.proposed?n.format(plan.proposed.peak_kw)+" kW":"—"}</dd></div><div><dt>Available limit</dt><dd>{n.format(plan.capacity_kw)} kW</dd></div></dl>
-    <p>Protected peak {n.format(plan.protected_peak_kw)} kW · Available {n.format(plan.capacity_kw)} kW. Protected rooms: {plan.protected_rooms.join(", ") || "standby only"}.</p>
+  return <section aria-label="Allocation comparison"><h2>{approved ? "Approved allocation" : "Proposed allocation"}</h2><span className="case-badge">{plan.feasible ? "Feasible" : plan.feasible === false ? "Allocation infeasible" : "Search incomplete"}</span><dl className="metrics"><div><dt>Original peak</dt><dd>{n.format(plan.baseline.peak_kw)} kW</dd></div><div><dt>{approved ? "Approved" : "Proposed"} peak</dt><dd>{plan.proposed?n.format(plan.proposed.peak_kw)+" kW":"—"}</dd></div><div><dt>Available limit</dt><dd>{n.format(plan.capacity_kw)} kW</dd></div>{plan.proposed && <div><dt>Minimum spare power during cut</dt><dd>{n.format(Math.max(0,plan.capacity_kw-plan.proposed.peak_kw))} kW</dd></div>}</dl>
+    <p>Protected peak {n.format(plan.protected_peak_kw)} kW · Available {n.format(plan.capacity_kw)} kW. Standby in every room and existing commitments are reserved. Rooms with protected work: {plan.protected_rooms.join(", ") || "standby only"}.</p>
     {plan.reason && <p>{plan.reason} {plan.minimum_service_kw !== undefined && <>Minimum supply to serve all work: {n.format(plan.minimum_service_kw)} kW. </>}{plan.shortfall_kw !== undefined && <>Shortfall {n.format(plan.shortfall_kw)} kW.</>}</p>}
     {plan.proposed && <>
+      <p>{moves.length ? moves.length + " scheduled change" + (moves.length === 1 ? "" : "s") : "No changes needed. The original schedule already fits the limit."}</p>
       <label>Compare interval　<input type="range" min="0" max={points - 1} value={slot} onChange={e=>setIndex(Number(e.target.value))}/>　{time(at)} IST</label>
       <div className="allocation-pair">{[plan.baseline_rooms,plan.proposed_rooms!].map((series,i)=>{
         const marked=relocationEdges(Boolean(i));
-        return <AllocationMap key={i} title={i?"Proposed":"Current"} selected={selected} choose={setSelected}
-          rooms={site.rooms.map(r=>({...r,kw:series[r.id][slot],changed:Boolean(marked[r.id])||series[r.id][slot]!==plan.baseline_rooms[r.id][slot]}))}/>;
-      })}</div><small>Olive · active　 Amber · relocated or changed　 Sand · idle</small>
+        return <AllocationMap key={i} title={i ? (approved ? "Approved" : "Proposed") : "Original schedule"} selected={focusedMove ? (i ? focusedMove.destination : focusedMove.source) : selected} choose={id => { focusMove(undefined); setSelected(id); }}
+          rooms={rooms.map(r=>({...r,kw:series[r.id][slot],active:series[r.id][slot] > plan.standby_rooms[r.id][slot]+1e-8,changed:Boolean(marked[r.id]) || Math.abs(plan.proposed_rooms![r.id][slot]-plan.baseline_rooms[r.id][slot])>1e-8}))}/>;
+      })}</div><small>Olive · active　 Amber · relocated or changed　 Sand · standby only</small>
       <details><summary>Allocation totals</summary><table><caption>Simulated allocation impact</caption><thead><tr><th>Metric</th><th>Original</th><th>Proposed</th></tr></thead><tbody>
       <tr><th>Peak during cut (kW)</th><td>{n.format(plan.baseline.peak_kw)}</td><td>{n.format(plan.proposed.peak_kw)}</td></tr>
       <tr><th>Energy through finish deadline (kWh)</th><td>{n.format(plan.baseline.energy_kwh)}</td><td>{n.format(plan.proposed.energy_kwh)}</td></tr>
       <tr><th>Cost through finish deadline (₹)</th><td>{plan.baseline.cost_inr.toFixed(2)}</td><td>{plan.proposed.cost_inr.toFixed(2)}</td></tr></tbody></table></details>
       <p>All {plan.work_minutes} flexible activity-minutes served by their deadlines.</p>
-      {plan.schedule?.length === 0 && <p>The original schedule already fits the limit.</p>}
-      {!!plan.schedule?.length && <table><caption>Operational schedule</caption><thead><tr><th>Origin</th><th>Destination</th><th>Original (IST)</th><th>Proposed (IST)</th><th>People</th></tr></thead><tbody>
-        {plan.schedule.map(m => <tr key={m.source + m.start}><td>{name(m.source)}</td><td>{name(m.destination)}</td><td>{time(m.start)} – {time(m.end)}</td><td>{time(m.start + m.delay)} – {time(m.end + m.delay)}</td><td>{m.people}</td></tr>)}</tbody></table>}
+      {at < plan.start + plan.duration_min*60 ? <p>Spare power at this interval: {n.format(plan.capacity_kw - Object.values(plan.proposed_rooms!).reduce((sum, series) => sum + series[slot], 0))} kW</p> : <p>Supply restored · outside the cut.</p>}
+      {!!moves.length && <table><caption>Scheduled changes</caption><thead><tr><th>Origin</th><th>Destination</th><th>Original (IST)</th><th>Proposed (IST)</th><th>People</th></tr></thead><tbody>
+        {moves.map(m => <tr key={m.source + m.start}><td>{name(m.source)}<br/><small>{m.source === m.destination ? "Defer" : m.delay ? "Relocate and defer" : "Relocate"}</small></td><td>{name(m.destination)}</td><td><button onClick={() => { focusMove(m); setIndex((m.start-plan.start)/300); }}>{time(m.start)} – {time(m.end)}</button></td><td><button onClick={() => { focusMove(m); setIndex((m.start+m.delay-plan.start)/300); }}>{time(m.start+m.delay)} – {time(m.end+m.delay)}</button></td><td>{m.people}</td></tr>)}</tbody></table>}
       </>}
   </section>;
 }

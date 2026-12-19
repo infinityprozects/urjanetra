@@ -91,6 +91,8 @@ class Footprint(BaseModel):
 
 
 class SiteRoom(BaseModel):
+    building: Label = "Main building"
+    meter_floor: int = Field(default=1, ge=1, le=99)
     footprint: Optional[Footprint] = None
     id: UUID
     name: Label
@@ -162,10 +164,19 @@ class SupplyAllocation(BaseModel):
     original_peak_kw: Optional[float] = None
     original_cost_inr: Optional[float] = None
     proposed_cost_inr: Optional[float] = None
+    comparison: Optional[dict] = None
     moves: list[AllocationMove] = Field(default_factory=list)
 
 
+class DemandPolicy(BaseModel):
+    limit_kw: float = Field(gt=0, le=1000000, allow_inf_nan=False)
+    consecutive: Literal[1, 2, 3, 6] = 3
+    observed: bool = True
+    predicted: bool = True
+
+
 class Site(BaseModel):
+    demand_policy: Optional[DemandPolicy] = None
     supply_allocations: list[SupplyAllocation] = Field(default_factory=list)
     approved_shifts: list[ApprovedShift] = Field(default_factory=list)
     name: Label
@@ -233,10 +244,14 @@ def configured_rooms(site: Site) -> tuple[Room, ...]:
 
 
 def read_site(site: Site, now: datetime, events: tuple = (), shifts=()) -> dict:
-    result = snapshot(site.sector, now, events, site=(site.name, configured_rooms(site)), shifts=shifts)
+    tariff = Tariff(**(site.tariff or SavedTariff()).model_dump())
+    result = snapshot(site.sector, now, events, site=(site.name, configured_rooms(site)), shifts=shifts, tariff=tariff)
+    result["tariff"] = tariff.view()
     inventory = {str(room.id): room for room in site.rooms}
     for reading in result["rooms"]:
         room = inventory[reading["id"]]
+        reading["building"] = room.building
+        reading["floor"] = room.footprint.floor if room.footprint else room.meter_floor
         reading["equipment"] = [unit.model_dump() for unit in room.equipment]
         if room.footprint:
             reading["footprint"] = room.footprint.model_dump(exclude_none=True)

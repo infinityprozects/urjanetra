@@ -111,7 +111,8 @@ def site_periods(config, run_id, start, end):
     periods = []
     for first, raw in reversed(versions):
         site = Site.model_validate(raw)
-        meta = [{"id": str(r.id), "name": r.name, "footprint": r.footprint.model_dump(exclude_none=True) if r.footprint else None,
+        meta = [{"id": str(r.id), "name": r.name, "building": r.building,
+                 "floor": r.footprint.floor if r.footprint else r.meter_floor, "footprint": r.footprint.model_dump(exclude_none=True) if r.footprint else None,
                  "equipment": [e.model_dump() for e in r.equipment]} for r in site.rooms]
         periods.append(Period(first, site.name, site.sector, configured_rooms(site), meta,
                               Tariff(**(site.tariff or SavedTariff()).model_dump())))

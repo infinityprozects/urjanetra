@@ -1,34 +1,21 @@
 import Link from "next/link";
-import { ArrowRight, Calendar, ChevronDown, CircleCheck, IndianRupee, Info, Layers, TriangleAlert, TrendingUp, Zap } from "lucide-react";
+import { ArrowRight, Calendar, ChevronDown, CircleCheck, Info, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Snapshot } from "./meter-dashboard";
 import type { DemoAlert } from "./demo-alert";
-import DemandChart from "./demand-chart";
+import DemandAlerts from "./demand-alerts";
+import MeterReport from "./meter-report";
+import { MonitorAccess } from "./monitor-access";
 import WorkspaceNav from "./workspace-nav";
 import picture from "./campus-reference.png";
 import styles from "./overview.module.css";
 
 const number = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
-const currency = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
 const stamp = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Kolkata" });
 const time = new Intl.DateTimeFormat("en-IN", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Kolkata" });
 
 function kind(alert: DemoAlert) {
   return alert.kind === "rising_demand" ? "Rising operating demand" : "After-hours demand";
-}
-
-function Metrics({ totals }: { totals: Snapshot["totals"] }) {
-  const metrics = [
-    [Zap, "Current load", number.format(totals.power_kw) + " kW"],
-    [Layers, "Energy today", number.format(totals.energy_today_kwh) + " kWh"],
-    [IndianRupee, "Est. cost today", currency.format(totals.cost_today_inr)],
-    [TrendingUp, "Peak today", number.format(totals.peak_today_kw) + " kW"],
-  ] as const;
-  return <dl className={styles.metrics}>
-    {metrics.map(([Icon, label, value]) => <div key={label}>
-      <dt><Icon />{label}</dt><dd>{value}</dd>
-    </div>)}
-  </dl>;
 }
 
 type Props = {
@@ -50,7 +37,7 @@ export default function Overview({ sector, picker, reading, run, token, owner, e
   const twin = "/workspace/twin?view=live&source=" + source;
   const investigations = "/workspace/investigations?scope=" + scope;
   const alerts = [...(run?.alerts ?? [])].sort((a,b) => Date.parse(b.detected_ts) - Date.parse(a.detected_ts));
-  const latest = alerts[0];
+  const latest = alerts.find(alert=>alert.severity === "high") ?? alerts[0];
   const action = latest ? investigations + "&alert=" + encodeURIComponent(latest.id) : run ? twin : lab;
   const description = site ? "Simulated site" : run ? "Campus demo" : "Public preset";
   const scheduled = reading?.approved_schedules ?? [];
@@ -72,7 +59,7 @@ export default function Overview({ sector, picker, reading, run, token, owner, e
       <div className={styles.title}>
         <h1>Overview</h1>
         {reading && <details className={styles.period}>
-          <summary><Calendar size={20} />Today<ChevronDown size={18}/></summary>
+          <summary><Calendar size={20} />Explore<ChevronDown size={18}/></summary>
           <div>
             <Link href={`/workspace/twin?view=history&source=${source}`}>Explore history</Link>
             <Link href={`/workspace/twin?view=forecast&source=${source}`}>Next 24 hours</Link>
@@ -86,34 +73,34 @@ export default function Overview({ sector, picker, reading, run, token, owner, e
         <div className={styles.banner} data-alert={!!latest}>
           {latest ? <TriangleAlert /> : run ? <CircleCheck /> : <Info />}
           <span>{latest ? <><strong>{latest.room_name}</strong> · {kind(latest)}</> : run ?
-            "No recent meter alerts." : sector === "session" ? "Showing the campus preset. Start a run to simulate events." : `${reading.name} · Public simulation preset`}</span>
+            "No recent room incidents." : sector === "session" ? "Showing the campus preset. Start a run to simulate events." : `${reading.name} · Public simulation preset`}</span>
           <Link className="action primary" href={action}>{latest ? "Investigate" : run ? "Live twin" : "Open lab"}<ArrowRight size={18}/></Link>
         </div>
-        <Metrics totals={reading.totals} />
+        <MeterReport key={source + (run?.id ?? "")} source={source} token={token}/>
         <div className={styles.evidence}>
-          <DemandChart key={source + (run?.id ?? "")} data={reading} source={source} token={token} />
           <div className={styles.alerts}>
-            <h2>Recent alerts</h2>
+            <h2>Recent site-wide alerts</h2>
             {alerts.length ? alerts.slice(0, 5).map(alert =>
               <Link key={alert.id} href={investigations + "&alert=" + encodeURIComponent(alert.id)}>
                 <TriangleAlert size={22}/>
                 <strong>{alert.room_name}</strong><time>{time.format(Date.parse(alert.detected_ts))} IST</time>
-                <small>{kind(alert)}{(alert.occurrence_count ?? 0) > 1 && ` · ${alert.occurrence_count} occurrences`} · {number.format(alert.observed_avg_kw)} kW over {alert.duration_min} min</small>
+                <small>{kind(alert)}{(alert.occurrence_count ?? 0) > 1 && ` · ${alert.occurrence_count} occurrences`} · {alert.severity && alert.severity+" severity · "}{number.format(alert.observed_avg_kw)} kW over {alert.duration_min} min</small>
               </Link>) : <p>{run ? "No alerts detected in this run." : "Meter alerts are available during a site or campus run."}</p>}
             {run && <Link href={investigations}>View investigations <ArrowRight size={16}/></Link>}
           </div>
+          {site && token && <DemandAlerts token={token} />}
         </div>
         <div className={styles.lower}>
           <Link className={styles.illustration} href={twin} aria-label="Open live room twin">
             <img src={picture.src} alt="" />
           </Link>
           <div className={styles.readings}>
-            <h2>Room readings</h2>
+            <h2>Live room readings</h2>
             <table>
-              <thead><tr><th>Room</th><th>Load (kW)</th><th>Today (kWh)</th></tr></thead>
+              <thead><tr><th>Room</th><th>Load (kW)</th></tr></thead>
               <tbody>{reading.rooms.map(room => <tr key={room.id}>
-                <th scope="row">{room.name}</th>
-                <td>{number.format(room.power_kw)}</td><td>{number.format(room.energy_today_kwh)}</td>
+                <th scope="row">{room.name}{room.building && <small style={{display:"block"}}>{room.building} · Floor {room.floor}</small>}</th>
+                <td>{number.format(room.power_kw)}</td>
               </tr>)}</tbody>
             </table>
           </div>
@@ -137,7 +124,7 @@ export default function Overview({ sector, picker, reading, run, token, owner, e
           </div>
         </div>
         <footer className={styles.footer}>
-          <span>Demo tariff <b>₹{number.format(reading.rate_inr_per_kwh)}/kWh</b></span>
+          <span>{site ? "Saved site meter" : "Demo meter"} · 5-minute intervals</span>
           <details>
             <summary>Simulated data <Info size={16}/></summary>
             <p>{reading.location && reading.location + " · "}{description}{run && " · Run " + run.id}</p>
@@ -145,6 +132,7 @@ export default function Overview({ sector, picker, reading, run, token, owner, e
           </details>
         </footer>
       </>}
+      {token && <MonitorAccess key={token} token={token} owner={owner}/>}
     </main>
   </div>;
 }

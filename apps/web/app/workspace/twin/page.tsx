@@ -1,3 +1,4 @@
+import ApprovedAllocation from "./approved-allocation";
 import HistoryTwin from "./history-twin";
 import MeterDashboard from "../meter-dashboard";
 import OptimizedTwin from "./optimized-twin";
@@ -8,9 +9,10 @@ import RelocationView from "./relocation-view";
 export default async function TwinPage({
   searchParams,
 }: {
-  searchParams: Promise<{ comparison?: string; view?: string; cut?: string; scope?: string; source?: string }>;
+  searchParams: Promise<{ allocation?: string; comparison?: string; view?: string; cut?: string; scope?: string; source?: string }>;
 }) {
-  const { comparison, view, cut, scope, source } = await searchParams;
+  const { allocation, comparison, view, cut, scope, source } = await searchParams;
+  if (view === "allocation") return <ApprovedAllocation key={allocation} id={allocation ?? ""} />;
   if (view === "history") return <HistoryTwin source={source && ["session","education","industrial","commercial","residential"].includes(source) ? source : "site"} />;
   if (view === "optimized") return <OptimizedTwin source={source && ["session","education","industrial","commercial","residential"].includes(source) ? source : "site"} />;
   if (view === "forecast") {

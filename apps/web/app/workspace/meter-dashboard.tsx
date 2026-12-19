@@ -21,7 +21,7 @@ export type Snapshot = {
     cost_today_inr: number;
     peak_today_kw: number;
   };
-  rooms: { footprint?: Footprint; id: string; name: string; power_kw: number; energy_today_kwh: number }[];
+  rooms: { building?:string; floor?:number; footprint?: Footprint; id: string; name: string; power_kw: number; energy_today_kwh: number }[];
   history_today: { start_ts: string; duration_s: number; avg_kw: number; energy_kwh: number }[];
 };
 

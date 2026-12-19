@@ -1,8 +1,9 @@
 import hashlib
 import json
 import os
+from math import ceil
 from dataclasses import asdict
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Literal, Optional
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -18,8 +19,10 @@ from .technicians import MemberChange, Report, assigned_work, auth_account, mana
 from .budget_search import choose_plan, room_choices
 from .site_rationing import SupplyRequest, plan_supply
 from .site_approvals import _site_request, save_approvals
-from .twin_history import compare_periods, history_window, site_periods, versioned_update
+from .twin_history import compare_periods, fit_history, history_window, site_periods, versioned_update
 from .schedule_preview import apply_approved_forecast, find_schedule, schedule_preview
+from .meter_monitor import bounds as monitor_bounds, report as meter_report
+from .demand_alerts import observed_windows, forecast_windows
 from .forecast import HOUR, calendar_slot, hour_start
 from .room_forecast import room_calendar_profile, room_forecast
 from .alerts import after_hours_alerts
@@ -185,7 +188,7 @@ def _view(run, site):
         if load.end_s > local_day and load.start_s <= now_s:
             loads_today.append(load)
         events.append({
-            "id": event["id"], "room_name": load.meter_room.name, "starts_at": event["starts_at"],
+            "id": event["id"], "room_name": load.meter_room.name, "kind": "rising_demand" if load.rising else "after_hours", "starts_at": event["starts_at"],
             "ends_at": event["ends_at"], "status": (
                 "scheduled" if now_s < load.start_s else "active" if now_s < load.end_s else "ended"
             ),
@@ -195,7 +198,7 @@ def _view(run, site):
             alerts.append((alert, case_state(event)))
     shifts = _run_shifts(run, site)
     reading = read_site(site, now, tuple(loads_today), shifts)
-    reading["supply_allocations"] = [a.model_dump(mode="json", exclude={"moves"}) for a in _allocations(run, site) if a.end > local_day]
+    reading["supply_allocations"] = [a.model_dump(mode="json", exclude={"moves", "comparison"}) for a in _allocations(run, site) if a.end > local_day]
     reading["approved_schedules"] = [
         {"id": s.id, "room_id": str(s.room_id), "room_name": s.name, "destination_name": s.destination_name, "start": s.start,
          "end": s.end, "delay": s.delay, "status": _shift_status(s, now_s)}
@@ -485,6 +488,11 @@ def edit_site_config(edit: ConfigEdit, credentials: Optional[HTTPAuthorizationCr
     # Keep the client's optional-field representation compatible with earlier saves.
     candidate = edit.site.model_dump(mode="json", exclude_unset=True)
     updated = versioned_update(current, candidate, run["id"], parse_timestamp(run["virtual_ts"]).timestamp())
+    if edit.previous.demand_policy != edit.site.demand_policy:
+        # Start a new observation window at the next complete meter boundary.
+        stamp = parse_timestamp(run["virtual_ts"]).timestamp()
+        updated = {**updated, "demand_policy": candidate.get("demand_policy"),
+                   "policy_start": ceil(stamp / INTERVAL_SECONDS) * INTERVAL_SECONDS, "policy_run": run["id"]}
     if updated != current and not _site_request(credentials, run["owner_id"], {
         "select": "owner_id", "xmin": "eq." + str(rows[0]["xmin"])}, updated):
         raise HTTPException(409, "A concurrent edit was saved. Reload the site.")
@@ -528,6 +536,130 @@ def account_room_forecast(credentials: Optional[HTTPAuthorizationCredentials] = 
     if site.approved_shifts:
         apply_approved_forecast(forecast, site.sector, rooms, _run_shifts(run, site))
     return forecast
+
+
+class MonitorMember(BaseModel):
+    account_id: UUID
+    action: Literal["add", "remove"]
+
+
+@router.get("/scenario-source")
+def scenario_source(credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer)):
+    run, site = _load_run(credentials)
+    # Capture operating settings and dated shifts, never cases, member lists or ledgers.
+    source = site.model_dump(mode="json", include={"name","location","sector","rooms","tariff"})
+    source["approved_shifts"] = [s.model_dump(mode="json") for s in _run_shifts(run,site)]
+    source["virtual_ts"] = run["virtual_ts"]
+    return source
+
+
+@router.get("/monitor-access")
+def monitor_access(credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer)):
+    run, _ = _load_run(credentials)
+    return {"owner": run["owner_id"], "members": list(run["config"].get("monitor_members", {}))}
+
+
+@router.post("/monitor-access")
+def change_monitor_access(change: MonitorMember, credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer)):
+    run, _ = _load_run(credentials)
+    rows = _site_request(credentials, run["owner_id"], {"select": "config,xmin"})
+    if not rows or rows[0]["config"] != run["config"]:
+        raise HTTPException(409, "Site changed. Refresh and try again.")
+    config = rows[0]["config"]
+    members = dict(config.get("monitor_members", {}))
+    key = str(change.account_id)
+    if change.action == "add":
+        if key == run["owner_id"] or (len(members) >= 32 and key not in members):
+            raise HTTPException(422, "Choose another account. A site supports up to 32 monitoring accounts.")
+        auth_account(account_id=change.account_id)
+        members[key] = True
+    else:
+        members.pop(key, None)
+    if not _site_request(credentials, run["owner_id"], {"select": "owner_id", "xmin": "eq." + str(rows[0]["xmin"])},
+                         fit_history({**config, "monitor_members": members})):
+        raise HTTPException(409, "Site changed. Reload monitoring access.")
+    return {"owner": run["owner_id"], "members": list(members)}
+
+
+def _shared_monitor(credentials, owner):
+    from .demo_runs import _clock, _store
+    caller = auth_account(credentials)
+    if caller == owner:
+        return _load_run(credentials)
+    rows = _store("GET", {"owner_id": "eq." + owner, "select": "config"}, resource="account_sites")
+    if not rows or rows[0]["config"].get("monitor_members", {}).get(caller) is not True:
+        raise HTTPException(404, "Shared monitoring site unavailable.")
+    config = rows[0]["config"]
+    rows = _store("GET", {"owner_id": "eq." + owner}, resource="account_site_runs")
+    if not rows:
+        raise HTTPException(409, "Ask the owner to start the site simulation.")
+    run = rows[0]
+    now = _clock(run).virtual_time(datetime.now(timezone.utc))
+    run = {**run, "config": config, "virtual_ts": now.isoformat(), "events": []}
+    start, _ = month_bounds(int(now.timestamp()))
+    while True:
+        rows = _store("GET", {"run_id": "eq." + run["id"], "created_revision": f'lte.{run["revision"]}',
+                              "ends_at": "gt." + datetime.fromtimestamp(start, timezone.utc).isoformat(),
+                              "order": "id", "limit": "100", "offset": str(len(run["events"]))},
+                      resource="account_site_load_events")
+        run["events"].extend(rows)
+        if len(rows) < 100:
+            break
+    return run, Site.model_validate(config)
+
+
+@router.get("/monitor")
+def site_monitor(days: int = Query(1, ge=1, le=31), first: Optional[date] = None, last: Optional[date] = None,
+                 owner: Optional[UUID] = None, credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer)):
+    run, site = _shared_monitor(credentials, str(owner)) if owner else _load_run(credentials)
+    now = parse_timestamp(run["virtual_ts"])
+    journal = run["config"].get("twin_history", {})
+    if journal.get("run_id") != run["id"]:
+        journal = {}
+    try:
+        start, end = monitor_bounds(now, days, first, last, journal.get("oldest", 0))
+        periods, tracked = site_periods(run["config"], run["id"], start, end)
+        current = site_periods(run["config"], run["id"], int(now.timestamp()), int(now.timestamp())+1)[0][-1]
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    events = tuple(_event_load(e) for e in _period_events(run, start, int(now.timestamp()) + INTERVAL_SECONDS))
+    shifts = _run_shifts(run, site)
+    forecast = _site_room_forecast(run, site, configured_rooms(site))
+    if shifts:
+        apply_approved_forecast(forecast, site.sector, configured_rooms(site), shifts)
+    result = meter_report(periods, start, end, current, now, Tariff(**(site.tariff or SavedTariff()).model_dump()),
+                          events, shifts, forecast["hours"], _bill_for_run(run, site)["month_end"], tracked)
+    return {**result, "run_id": run["id"], "running": run["running"], "speed": run["speed"]}
+
+
+@router.get("/demand-alerts")
+def site_demand_alerts(credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer)):
+    run, site = _load_run(credentials)
+    policy = site.demand_policy
+    result = {"policy": policy, "site": site.name, "virtual_ts": run["virtual_ts"], "alerts": []}
+    if not policy:
+        return result
+    now = int(parse_timestamp(run["virtual_ts"]).timestamp())
+    end = now // INTERVAL_SECONDS * INTERVAL_SECONDS
+    day = (end + OFFSET_SECONDS) // 86400 * 86400 - OFFSET_SECONDS
+    config = run["config"]
+    start = max(day, config.get("policy_start", day) if config.get("policy_run") == run["id"] else day)
+    journal = config.get("twin_history", {})
+    if journal.get("run_id") == run["id"]:
+        start = max(start, journal.get("oldest", start))
+    shifts = _run_shifts(run, site)
+    if policy.observed and start < end:
+        periods, _ = site_periods(config, run["id"], start, end)
+        events = tuple(_event_load(e) for e in _period_events(run, start, end))
+        history = compare_periods(periods, start, end, events, shifts, "schedule")
+        result["alerts"].extend(observed_windows(history["frames"], policy, end))
+    if policy.predicted:
+        rooms = configured_rooms(site)
+        forecast = _site_room_forecast(run, site, rooms)
+        if shifts:
+            apply_approved_forecast(forecast, site.sector, rooms, shifts)
+        result["alerts"].extend(forecast_windows(forecast["hours"], policy))
+    return result
 
 
 @router.get("/optimized-future")
@@ -672,16 +804,43 @@ def budget_plan(request: BudgetPlanRequest, credentials: Optional[HTTPAuthorizat
 
 
 @router.get("/supply-plan")
-def read_supply_plans(credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer)):
+def read_supply_plans(credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer), allocation: Optional[str] = None):
     run, site = _load_run(credentials)
-    return {"virtual_ts": run["virtual_ts"], "allocations": [a.model_dump(mode="json") for a in _allocations(run, site)]}
+    allocations = _allocations(run, site)
+    if allocation:
+        approved = next((item for item in allocations if item.id == allocation), None)
+        if not approved:
+            raise HTTPException(404, "Allocation unavailable for this run.")
+        if not approved.comparison:
+            raise HTTPException(404, "This older allocation has no saved interval comparison.")
+        saved = approved.comparison
+        original = Site.model_validate(saved["site"])
+        rooms = configured_rooms(original)
+        plan = dict(saved["summary"])
+        after = tuple(ApprovedShift.model_validate(item) for item in saved["shifts"])
+        before = tuple(original.approved_shifts)
+        events = tuple(_event_load(event) for event in saved["events"])
+        ticks = range(plan["start"] // INTERVAL_SECONDS, plan["start"] // INTERVAL_SECONDS + saved["slots"])
+        for key, shifts in (("baseline_rooms", before), ("proposed_rooms", before + after)):
+            plan[key] = {r.id: [room_reading(original.sector, r, tick, events, shifts).power_kw
+                                for tick in ticks] for r in rooms}
+        plan["standby_rooms"] = {r.id: [room_load_components(original.sector, r, tick)[0] for tick in ticks]
+                                 for r in rooms}
+        return {"plan": plan, "rooms": [r.model_dump(mode="json", include={"id", "name", "footprint"},
+                                                     exclude_none=True) for r in original.rooms]}
+    return {"virtual_ts": run["virtual_ts"], "allocations": [
+        {**a.model_dump(mode="json", exclude={"comparison"}), "has_comparison": bool(a.comparison)}
+        for a in allocations]}
 
 
 @router.post("/supply-plan")
 def site_supply_plan(request: SupplyRequest, credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer)):
     run, site = _load_run(credentials)
-    if request.proposal_id and any(a.id == request.proposal_id for a in _allocations(run, site)):
-        return {"approved": True, "id": request.proposal_id}
+    if request.proposal_id:
+        previous = next((a for a in _allocations(run, site) if a.id == request.proposal_id), None)
+        if previous:
+            return {"approved": True, "id": previous.id, "allocation": {
+                **previous.model_dump(mode="json", exclude={"comparison"}), "has_comparison": bool(previous.comparison)}}
     now = int(parse_timestamp(run["virtual_ts"]).timestamp())
     end = request.start + request.duration_min * 60
     if not now < request.start <= now + 86400:
@@ -740,7 +899,16 @@ def site_supply_plan(request: SupplyRequest, credentials: Optional[HTTPAuthoriza
     if (latest["id"] != run["id"] or latest["revision"] != run["revision"] or latest["config"] != run["config"]
             or parse_timestamp(latest["virtual_ts"]).timestamp() >= request.start):
         raise HTTPException(409, "The simulation advanced or the site changed. Review a fresh allocation.")
-    save_approvals(credentials, run, shifts, month_bounds(now)[0], allocation)
+    original = site.model_dump(mode="json", include={"name", "location", "sector", "rooms"})
+    original["approved_shifts"] = [shift.model_dump(mode="json") for shift in _run_shifts(run, site)
+                                   if shift.start < horizon_end and shift.end + shift.delay > request.start]
+    comparison = {"site": original, "shifts": shifts,
+                  "events": [event for event in run["events"] if parse_timestamp(event["starts_at"]).timestamp() < horizon_end
+                             and parse_timestamp(event["ends_at"]).timestamp() > request.start],
+                  "slots": len(next(iter(plan["baseline_rooms"].values()))),
+                  "summary": {k: v for k, v in plan.items() if k not in ("baseline_rooms", "proposed_rooms", "standby_rooms")}}
+    save_approvals(credentials, run, shifts, month_bounds(now)[0], {**allocation, "comparison": comparison})
+    allocation["has_comparison"] = True
     return {"approved": True, "id": plan_id, "allocation": allocation}
 
 

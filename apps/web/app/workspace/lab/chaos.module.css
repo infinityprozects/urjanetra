@@ -1,0 +1,30 @@
+.lab{min-width:0}
+.grid{display:grid;grid-template-columns:minmax(260px,1fr) minmax(0,2.4fr);gap:1rem;align-items:start}
+.constraints,.stage{min-width:0;border:1px solid var(--border);border-radius:8px;background:#fffaf3;padding:clamp(.8rem,1.4vw,1.4rem)}
+.constraints form,.constraints label{display:grid;gap:.45rem}
+.constraints form{gap:.9rem}
+.constraints input,.constraints select{width:100%;max-width:100%}
+.constraints p{margin:0;color:var(--muted);font-size:.9rem}
+.constraints fieldset{min-width:0;border:1px solid var(--border);padding:.75rem;display:grid;gap:.65rem}
+.constraints .check{display:flex;align-items:flex-start;gap:.55rem}
+.constraints .check input{width:auto}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}
+.clock{display:grid;grid-template-columns:1fr 1fr;gap:1rem;padding-bottom:1rem;border-bottom:1px solid var(--border)}
+.clock h2{color:var(--accent);margin:.3rem 0}
+.controls{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;justify-content:end}
+.controls button[aria-pressed=true]{background:var(--accent);color:white}
+.stage>label{display:grid;gap:.5rem;margin:1rem 0}
+.stage input[type=range]{width:100%}
+.event{display:grid;grid-template-columns:1fr auto;gap:.35em;border:1px solid var(--border);border-left:4px solid var(--accent);padding:.75rem;margin:1rem 0}
+.event small{grid-column:1/-1}
+.readings{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.6rem;border-block:1px solid var(--border);padding:.8rem 0}
+.readings dt{font-size:.85rem}.readings dd{font:600 clamp(19px,2vw,32px) var(--serif);margin:.3rem 0;overflow-wrap:anywhere}
+.plot svg{width:100%;max-height:290px;display:block;fill:var(--ink);font-size:12px}
+.legend{display:flex;flex-wrap:wrap;gap:.5rem 1.4rem;font-size:.85rem}
+.legend span{font-weight:700}
+.table{overflow:auto;max-width:100%}
+.table table{font-size:.88rem;min-width:480px}
+.stage h2{margin-top:1rem}.stage details{margin:1rem 0}
+.evaluation{border-top:1px solid var(--border);margin-top:1rem}
+@media(max-width:1000px){.grid{grid-template-columns:1fr}.clock{grid-template-columns:1fr}.controls{justify-content:flex-start}}
+@media(max-width:420px){.fields{grid-template-columns:1fr}.readings{grid-template-columns:1fr}.plot svg{min-height:170px}}

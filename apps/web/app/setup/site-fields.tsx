@@ -87,6 +87,8 @@ export function RoomFields({ site, presets, busy, onChange, selected }: {
             <legend>{room.name.trim() || `Room ${index + 1}`}</legend>
             <div className="setup-fields">
               <label><span>Room name</span>{selected && <Pencil size={20}/>}<input placeholder="Room name" required maxLength={80} value={room.name} onChange={(event) => changeRoom(index, { name: event.target.value })} /></label>
+              <label>Building<input required maxLength={80} value={room.building ?? "Main building"} onChange={event => changeRoom(index,{building:event.target.value})}/></label>
+              <label>Meter floor<input type="number" min="1" max="99" required disabled={!!room.footprint} value={room.footprint?.floor ?? room.meter_floor ?? 1} onChange={event=>changeRoom(index,{meter_floor:Number(event.target.value)})}/></label>
               <label>Operating schedule<select value={room.operating_windows ? "custom" : room.schedule_from ?? ""} onChange={(event) => {
                 const choice = event.target.value;
                 changeRoom(index, choice === "custom" ? { operating_windows: [["09:00", "17:00"]] } : { schedule_from: choice || null, operating_windows: null });

@@ -86,7 +86,7 @@ def allocate(jobs, protected, cut_length, capacity):
     return selected if search(0) else None
 
 
-def plan_supply(site, request, existing, events):
+def plan_supply(site, request, existing, events, *, seed=None):
     rooms = {r.id: r for r in configured_rooms(site)}
     inventory = {str(r.id): {e.name.casefold() for e in r.equipment if e.additional_kw > 0} for r in site.rooms}
     flex = {str(key): value for key, value in request.flexible.items()}
@@ -97,12 +97,13 @@ def plan_supply(site, request, existing, events):
     cut = request.duration_min // 5
     horizon = cut + max((f.max_delay_min // 5 for f in flex.values()), default=0)
     ticks = range(request.start // STEP, request.start // STEP + horizon)
-    baseline, blocked, movable = {}, {}, {}
+    baseline, blocked, movable, standby = {}, {}, {}, {}
     jobs = []
     for key, room in rooms.items():
         shifts = tuple(s for s in existing if shift_affects(s, key))
         loads = tuple(e for e in events if e.room_id == key)
-        baseline[key] = [room_reading(site.sector, room, tick, loads, shifts).power_kw for tick in ticks]
+        baseline[key] = [room_reading(site.sector, room, tick, loads, shifts, seed=seed).power_kw for tick in ticks]
+        standby[key] = [room_load_components(site.sector, room, tick, seed=seed)[0] for tick in ticks]
         reserved = [any(s.start <= tick * STEP < s.end + s.delay for s in shifts)
                     or any(e.start_s <= tick * STEP < e.end_s for e in loads) for tick in ticks]
         scheduled = [is_scheduled(room, tick * STEP) for tick in ticks]
@@ -116,7 +117,7 @@ def plan_supply(site, request, existing, events):
 
     def power_profile(key, job):
         captured = replace(rooms[key], windows=((0, 24),))
-        return tuple(room_load_components(site.sector, captured, ticks[i])[1] for i in range(job.first, job.last))
+        return tuple(room_load_components(site.sector, captured, ticks[i], seed=seed)[1] for i in range(job.first, job.last))
 
     fixed = {key: values.copy() for key, values in baseline.items()}
     for job in jobs:
@@ -132,7 +133,7 @@ def plan_supply(site, request, existing, events):
         return dict(peak_kw=max(totals[:cut]), energy_kwh=sum(totals) / 12, cost_inr=round(cost, 2))
 
     result = dict(start=request.start, duration_min=request.duration_min, capacity_kw=request.capacity_kw,
-                  baseline=metrics(baseline), baseline_rooms=baseline, protected_peak_kw=max(protected[:cut]),
+                  baseline=metrics(baseline), baseline_rooms=baseline, standby_rooms=standby, protected_peak_kw=max(protected[:cut]),
                   protected_rooms=[r.name for r in rooms.values() if r.id not in flex])
     deficit = max(protected[:cut]) - request.capacity_kw
     if deficit > 1e-9:

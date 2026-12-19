@@ -84,14 +84,15 @@ def is_scheduled(room: Room, start_s: int) -> bool:
     return any(start <= hour < end for start, end in room.windows)
 
 
-def room_load_components(sector: str, room: Room, tick: int, events: tuple = ()) -> tuple[float, float, float]:
+def room_load_components(sector: str, room: Room, tick: int, events: tuple = (), *, seed=None) -> tuple[float, float, float]:
     start_s = tick * INTERVAL_SECONDS
     local_day, local_second = divmod(start_s + OFFSET_SECONDS, 86400)
     scheduled = is_scheduled(room, start_s)
     weekday = (local_day + 3) % 7
     activity = 0.25 if weekday >= 5 and sector in ("education", "commercial") else 1
     temperature_factor = 1 + 0.12 * cos((local_second / 3600 - 15) * pi / 12)
-    noise = Random(f"{sector}:{room.id}:{tick}").uniform(0.94, 1.06)
+    key = f"{sector}:{room.id}:{tick}"
+    noise = Random(key if seed is None else f"{seed}:{key}").uniform(0.94, 1.06)
     extra_kw = sum(event.extra_at(start_s) for event in events if event.room_id == room.id)
     return room.base_kw * noise, scheduled * room.active_kw * activity * temperature_factor * noise, extra_kw * noise
 
@@ -104,7 +105,7 @@ def shift_affects(shift, room_id):
     return room_id in (str(shift.room_id), destination_id(shift))
 
 
-def shifted_work(sector, room, tick, active, shifts, *, forecast=False):
+def shifted_work(sector, room, tick, active, shifts, *, forecast=False, seed=None):
     stamp = tick * INTERVAL_SECONDS
     if any(str(s.room_id) == room.id and s.start <= stamp < s.end for s in shifts):
         active = 0.0
@@ -112,35 +113,37 @@ def shifted_work(sector, room, tick, active, shifts, *, forecast=False):
         original = stamp - shift.delay
         if destination_id(shift) == room.id and shift.start <= original < shift.end:
             captured = Room(room.id, room.name, 0, shift.active_kw, ((0, 24),))
-            _, moved, _ = room_load_components(shift.sector, captured, original // INTERVAL_SECONDS)
+            _, moved, _ = room_load_components(shift.sector, captured, original // INTERVAL_SECONDS, seed=seed)
             if forecast:
                 moved *= shift.scales[((original + OFFSET_SECONDS) // 3600) - ((shift.start + OFFSET_SECONDS) // 3600)]
             active += moved
     return active
 
 
-def room_reading(sector: str, room: Room, tick: int, events: tuple = (), shifts: tuple = ()) -> RoomReading:
+def room_reading(sector: str, room: Room, tick: int, events: tuple = (), shifts: tuple = (), *, seed=None) -> RoomReading:
     start_s = tick * INTERVAL_SECONDS
     for event in events:
         if event.meter_room is not None and event.room_id == room.id and event.start_s <= start_s < event.end_s:
             room = event.meter_room
             sector = event.meter_sector or sector
             break
-    base, work, extra = room_load_components(sector, room, tick, events)
+    base, work, extra = room_load_components(sector, room, tick, events, seed=seed)
     displaced = any(str(s.room_id) == room.id and s.start <= start_s < s.end for s in shifts)
     received = any(destination_id(s) == room.id and s.start + s.delay <= start_s < s.end + s.delay for s in shifts)
     scheduled = received or (is_scheduled(room, start_s) and not displaced)
-    return RoomReading(room.id, start_s, base + shifted_work(sector, room, tick, work, shifts) + extra,
+    return RoomReading(room.id, start_s, base + shifted_work(sector, room, tick, work, shifts, seed=seed) + extra,
                        scheduled, room.base_kw)
 
 
-def snapshot(sector: str, now: datetime, events: tuple = (), *, site=None, shifts=()) -> dict:
+def snapshot(sector: str, now: datetime, events: tuple = (), *, site=None, shifts=(), tariff=None) -> dict:
     name, rooms = PRESETS[sector] if site is None else site
     bucket = int(now.timestamp()) // INTERVAL_SECONDS
     interval_start = bucket * INTERVAL_SECONDS
     local_day = (interval_start + OFFSET_SECONDS) // 86400
     first_bucket = (local_day * 86400 - OFFSET_SECONDS) // INTERVAL_SECONDS
-    rate_inr_per_kwh = 8
+    def rate(tick):
+        return tariff.rate_paise((tick * INTERVAL_SECONDS + OFFSET_SECONDS) % 86400 // 60) / 100 if tariff else 8
+    rate_inr_per_kwh = rate(bucket)
     room_results = []
     total_power_by_interval = [0.0] * (bucket - first_bucket + 1)
 
@@ -162,6 +165,8 @@ def snapshot(sector: str, now: datetime, events: tuple = (), *, site=None, shift
             "power_kw": power_by_interval[-1],
             "scheduled": point.scheduled,
             "energy_today_kwh": (completed + partial) / 3600,
+            "cost_today_inr": (sum(kw * rate(first_bucket + i) * INTERVAL_SECONDS
+                                  for i, kw in enumerate(power_by_interval[:-1])) + partial * rate(bucket)) / 3600,
         })
 
     energy = sum(room["energy_today_kwh"] for room in room_results)
@@ -196,7 +201,7 @@ def snapshot(sector: str, now: datetime, events: tuple = (), *, site=None, shift
         "totals": {
             "power_kw": total_power_by_interval[-1],
             "energy_today_kwh": energy,
-            "cost_today_inr": energy * rate_inr_per_kwh,
+            "cost_today_inr": sum(r["cost_today_inr"] for r in room_results),
             "peak_today_kw": max(total_power_by_interval),
         },
         "rooms": room_results,
